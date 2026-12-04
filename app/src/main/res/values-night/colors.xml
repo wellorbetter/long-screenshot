@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas_bg">#0D1016</color>
+    <color name="surface_bg">#151A23</color>
+    <color name="surface_subtle">#1D2430</color>
+    <color name="hairline">#252D3C</color>
+    <color name="ink_primary">#F3F5F8</color>
+    <color name="ink_secondary">#8C96A8</color>
+    <color name="accent_cobalt">#3B82F6</color>
+    <color name="accent_cobalt_soft">#172554</color>
+    <color name="warning_bg">#422006</color>
+    <color name="warning_ink">#FCD34D</color>
+
+    <color name="md_theme_primary">#3B82F6</color>
+    <color name="md_theme_onPrimary">#FFFFFF</color>
+    <color name="md_theme_primaryContainer">#1E3A8A</color>
+    <color name="md_theme_onPrimaryContainer">#DBEAFE</color>
+    <color name="md_theme_secondary">#94A3B8</color>
+    <color name="md_theme_onSecondary">#0F172A</color>
+    <color name="md_theme_secondaryContainer">#1E293B</color>
+    <color name="md_theme_onSecondaryContainer">#E2E8F0</color>
+    <color name="md_theme_surface">#0D1016</color>
+    <color name="md_theme_onSurface">#F3F5F8</color>
+    <color name="md_theme_surfaceVariant">#1D2430</color>
+    <color name="md_theme_onSurfaceVariant">#8C96A8</color>
+    <color name="md_theme_outline">#2A3344</color>
+</resources>
