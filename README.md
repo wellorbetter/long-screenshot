@@ -2,262 +2,80 @@
 
 # LongScreenshot
 
-**Android cross-process scrolling screenshot tool**
+**No-root, manual-scroll horizontal & vertical long screenshot tool for Android**
 
-截取任意 App 的全页长图，无需 root 也可使用
+免 Root · 自由手动滑动 · 横竖双向实时拼接（Kotlin + Rust JNI 引擎）
 
-[![API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)](https://android-arsenal.com/api?level=24)
+[![API](https://img.shields.io/badge/API-26%2B%20(Android%208--16)-brightgreen.svg)](https://developer.android.com/about/versions)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
-[![Platform](https://img.shields.io/badge/platform-Android-orange.svg)]()
-
-[中文](#中文) · [English](#english)
+[![Core](https://img.shields.io/badge/Core-Rust%20JNI-orange.svg)](stitch-core)
 
 </div>
 
 ---
 
-## 中文
+## 为什么做这个项目
 
-### 这是什么
+很多手机自带长截图只能“点一下等它自己慢吞吞滚一屏”，慢且遇到固定顶栏/底栏经常拼错；而市面上大部分工具又要求 Root 或开启无障碍服务。
 
-大多数 App 的长截图功能只能截自己的界面（直接 `view.draw(canvas)`）。
+**LongScreenshot v2** 采用了和系统手动截长屏一致的交互思路，但完全免 Root、免无障碍，并且**同时支持纵向长图和横向宽图**：
 
-**LongScreenshot 做的事不同**：通过系统级 API 拿到设备像素，再模拟滑动手势，把每一帧拼接成完整长图——**可以截任意 App，包括其他进程**。
+- **零 Root、零无障碍**：基于持久 `MediaProjection + ImageReader` 帧流（不录视频、不生成 mp4），适配 Android 8 ~ 16。
+- **自由手动拖拽，四方向通吃**：授权后自动退回桌面进入待机态，切到任意 App 后点控制条「开始」即可上下左右自由滑动（`↓ / ↑ / → / ←` 自动锁定）；回滑忽略不重影，慢滑不误报。
+- **两阶段 Rust 全景融合引擎 (`stitch-core`)**：`DirectByteBuffer` 零拷贝 30fps 追踪 + 关键帧直接精配准（0 漂移）+ 2D 静止区检测 + DP 最佳弯曲接缝 + 5 层拉普拉斯金字塔多频段融合，同时无痕搞定普通长页和带背景图/视差壁纸的页面，流式导出 PNG 防 OOM。
+- **Material 3 + 原生级触发与完成体验**：
+  - 支持 Android 12+ **Dynamic Color（莫奈动态取色）**与沉浸式边到边界面；
+  - **SystemUI 下拉快捷开关（Quick Settings Tile）** + 可选**侧边半透明小按钮**（截图时自动隐藏不入镜）；
+  - **不入镜控制条**贴合在状态栏或底部导航栏区域，正文 100% 无遮挡；
+  - 结束后左下角弹出**悬浮缩略图卡片**（不打断当前 App），支持点击预览、一键分享、删除或侧滑关闭。
 
-### 三套方案
+---
 
-App 启动时自动检测设备环境，按优先级选择最优方案：
+## 架构概览
 
-| 优先级 | 方案 | 截图实现 | 滑动实现 | 前置条件 |
-|:---:|------|---------|---------|---------|
-| 1 | **Shizuku** | `SurfaceControl.screenshot()` 反射 | `IInputManager.injectInputEvent()` 反射 | 安装 Shizuku + 一次授权 |
-| 2 | **Root** | `su -c screencap` | AccessibilityService 手势 | 设备已 root |
-| 3 | **MediaProjection** | `MediaProjection` + `VirtualDisplay` | AccessibilityService 手势 | 同意录屏弹窗 + 开启无障碍 |
-
-> **为什么 MediaProjection 方案需要无障碍？**
-> MediaProjection 解决了"截图"问题，但普通 App 没有注入系统级滑动事件的权限。
-> AccessibilityService 是目前 Android 上唯一对普通应用开放的手势注入接口。
-> 微信、截图猫等工具的长截图功能均采用此方案。
-
-### 架构设计
-
-```
-┌──────────────────────────────────────────────────────┐
-│                    MainActivity                       │
-│              Composition Root · Facade               │
-└────────────────────────┬─────────────────────────────┘
-                         │ constructor injection
-          ┌──────────────┼──────────────┐
-          ▼              ▼              ▼
-  IPermissionProvider  IScreenCapture  IScrollController
-  ─────────────────    ──────────────  ─────────────────
-  ShizukuProvider  →   SurfaceControl  InputManager
-  (null for others)    MediaProjection Accessibility
-                       RootCapture
-          │              │              │
-          └──────────────┼──────────────┘
-                         ▼
-            ScrollCaptureOrchestratorImpl
-                  Observer pattern
-              (ScrollCallback driven)
-                         │
-               ┌─────────┴─────────┐
-               ▼                   ▼
-         IFrameComposer       IPreviewRenderer
-         ┌────┬────────┐      real-time UI update
-         │    │        │
-      Store  Composer  SRP separation
-```
-
-**设计模式对应关系：**
-
-| 模式 | 应用位置 | 作用 |
-|------|---------|------|
-| **Strategy** | `IScreenCapture` / `IScrollController` | 三套实现运行时可互换 |
-| **Proxy** | `ShizukuPermissionProvider` | 对外隐藏 Shizuku 细节，统一 `IPermissionProvider` 接口 |
-| **Observer** | `ScrollCallback` / `OrchestratorCallback` | 解耦滚动节奏与截图时序 |
-| **Facade** | `ScrollCaptureOrchestratorImpl` | 对外只暴露 `start(request)` / `stop()` |
-| **DI** | `MainActivity` | Composition Root，构造器注入所有依赖，无框架 |
-| **SRP** | `FrameStoreImpl` + `FrameComposerImpl` | 数据存储与业务合成职责分离 |
-
-### 模块结构
-
-```
-app/src/main/java/com/wanjian/longscreenshot/
-│
-├── permission/                   # 权限代理层
-│   ├── IPermissionProvider.java  # 接口：request / isGranted / getSystemService
-│   ├── ShizukuPermissionProvider # Shizuku 实现，IBinder 包装
-│   └── PermissionCallback.java
-│
-├── capture/                      # 截图策略层
-│   ├── IScreenCapture.java       # 接口：capture / setInsets / release
-│   ├── SurfaceControlCapture     # Shizuku 方案：反射 SurfaceControl
-│   ├── MediaProjectionCapture    # 普通方案：VirtualDisplay + ImageReader
-│   ├── MediaProjectionService    # 前台服务（Android 10+ 要求）
-│   └── RootCapture               # Root 方案：su + screencap
-│
-├── scroll/                       # 滑动控制层
-│   ├── IScrollController.java    # 接口：start / stop / isScrolling
-│   ├── InputManagerScrollController   # Shizuku：IInputManager 反射注入
-│   ├── AccessibilityScrollController  # 普通：GestureDescription 手势
-│   └── LongScrollAccessibilityService # 无障碍服务实体
-│
-├── compose/                      # 帧合成层（SRP 分离）
-│   ├── IFrameStore / FrameStoreImpl   # 帧数据存储
-│   └── IFrameComposer / FrameComposerImpl  # 裁剪重叠、Canvas 拼接、RGB_565
-│
-├── render/                       # 渲染层
-│   ├── PreviewRendererImpl       # 实时预览回调
-│   └── ResultRendererImpl        # 保存 PNG 到相册，MediaScanner 通知
-│
-├── orchestrator/                 # 调度层（Facade）
-│   └── ScrollCaptureOrchestratorImpl  # 协调所有模块时序
-│
-├── CaptureStrategy.java          # 枚举：SHIZUKU / ROOT / MEDIA_PROJECTION
-├── StrategySelector.java         # 自动检测最优方案
-└── MainActivity.java             # Composition Root
-```
-
-### 快速开始
-
-**方案一：Shizuku（推荐，体验最佳）**
-
-```
-1. 安装 Shizuku：https://github.com/RikkaApps/Shizuku/releases
-2. Android 11+：开发者选项 → 无线调试 → 打开 Shizuku App → 通过无线调试启动
-   Android 10-：需连接电脑执行一次 adb 命令（Shizuku App 内有说明）
-3. 安装本 App → 授权 Shizuku → 点"开始截图"
-```
-
-**方案二：MediaProjection（无需安装额外软件）**
-
-```
-1. 安装本 App
-2. 首次打开：按引导前往 设置 → 无障碍 → LongScreenshot → 开启
-3. 点"开始截图" → 同意录屏弹窗 → 开始滚动截图
-```
-
-### 编译运行
-
-```bash
-git clone https://github.com/wellorbetter/long-screenshot.git
-cd long-screenshot
-./gradlew assembleDebug
-# 输出：app/build/outputs/apk/debug/app-debug.apk
-```
-
-**环境要求**
-
-| 工具 | 版本 |
-|------|------|
-| Android Studio | Hedgehog (2023.1.1)+ |
-| JDK | 17 |
-| compileSdk | 34 |
-| minSdk | 24 (Android 7.0) |
-| AGP | 8.2.2 |
-| Gradle | 8.2 |
-
-### 核心依赖
-
-```groovy
-// Shizuku：adb 权限桥接
-implementation 'dev.rikka.shizuku:api:13.1.5'
-implementation 'dev.rikka.shizuku:provider:13.1.5'
-
-// AndroidX
-implementation 'androidx.appcompat:appcompat:1.6.1'
-implementation 'androidx.core:core:1.12.0'
-```
-
-### 帧合成原理
-
-```
-第 N 帧截图（高度 frameH）
-滚动了 stepPx 像素
-
-overlap = frameH - stepPx   ← 与上一帧重叠的像素行数
-cropY   = overlap            ← 从这里开始才是新内容
-新内容高度 = frameH - overlap
-
-Canvas.drawBitmap(croppedFrame, 0, currentOffsetY, paint)
-currentOffsetY += 新内容高度
-```
-
-内存优化：使用 `RGB_565`（比 `ARGB_8888` 节省 50% 内存），中间帧合成后立即 `recycle()`。
-
-### 已知限制
-
-- `SurfaceControl.screenshot()` 为隐藏 API，通过反射调用，AOSP 版本升级可能失效
-- `screencap` 在部分深度定制 ROM 上路径或行为不同
-- MediaProjection 方案在 Android 10+ 强制要求前台服务，会显示通知栏图标
-- 无障碍服务为 Android 系统设计约束，普通 App 无法绕过
-
-### License
-
-```
-Copyright 2024 wellorbetter
-
-Licensed under the Apache License, Version 2.0
-http://www.apache.org/licenses/LICENSE-2.0
+```text
+long-screenshot/
+├── stitch-core/                      # 纯 Rust 拼接内核（可脱离 Android 跑 cargo test）
+│   └── src/
+│       ├── frame.rs                  # RGBA8888 (row_stride) 裁剪转 RGB24
+│       ├── matcher.rs                # 固定栏检测 + 横竖 1D 投影粗搜 + 2D 网格精核
+│       ├── session.rs                # 增量条带管理 + 回滑去重 + 断帧恢复
+│       ├── encoder.rs                # 流式 PNG 编码 + 缩略图生成
+│       └── jni_bridge.rs             # DirectByteBuffer 零拷贝 JNI 桥
+├── scripts/
+│   └── build-rust.sh                 # 一键交叉编译 arm64-v8a / armeabi-v7a / x86_64
+└── app/                              # Kotlin + Coroutines
+    └── src/main/java/com/wellorbetter/longscreenshot/
+        ├── core/                     # NativeStitcher (JNI) / Prefs / MediaSaver
+        ├── capture/                  # CaptureTriggerActivity / CaptureSessionService / QuickTileService
+        ├── overlay/                  # ControlBarOverlay / FloatingButtonService / ResultThumbnailOverlay
+        └── ui/                       # MainActivity / PreviewActivity
 ```
 
 ---
 
-## English
+## 编译与测试
 
-### What is this
-
-Most "long screenshot" features in Android apps only capture their **own** UI by calling `view.draw(canvas)` — no special permissions needed, but limited to self.
-
-**LongScreenshot works differently**: it uses system-level APIs to capture raw screen pixels and injects scroll gestures to stitch frames into a complete long image — **works across any app, any process**.
-
-### Three Strategies
-
-Auto-detected at launch, highest priority wins:
-
-| Priority | Strategy | Screenshot | Scroll Injection | Requirement |
-|:---:|----------|-----------|-----------------|-------------|
-| 1 | **Shizuku** | `SurfaceControl.screenshot()` via reflection | `IInputManager.injectInputEvent()` via reflection | Shizuku installed + one-time authorization |
-| 2 | **Root** | `su -c screencap` | AccessibilityService gesture | Rooted device |
-| 3 | **MediaProjection** | `MediaProjection` + `VirtualDisplay` | AccessibilityService gesture | Screen record consent + Accessibility enabled |
-
-> **Why does MediaProjection need Accessibility?**
-> MediaProjection solves the "screenshot" part but grants no permission to inject touch events into other apps.
-> `AccessibilityService` is the only gesture injection interface Android exposes to regular apps.
-> This is the same approach used by WeChat, screenshot tools, etc.
-
-### Architecture
-
-Follows **Strategy + Proxy + Observer + Facade + DI** patterns.
-See the 架构设计 section above for the full diagram.
-
-### Build
+### 1. 运行 Rust 拼接核心离线测试（无需 Android 设备）
 
 ```bash
-git clone https://github.com/wellorbetter/long-screenshot.git
-cd long-screenshot
+cd stitch-core
+cargo test -- --nocapture
+```
+
+### 2. 交叉编译 Rust JNI 库并构建 APK
+
+前置：JDK 17、Android SDK & NDK、Rust (`aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android`)。
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+./scripts/build-rust.sh
 ./gradlew assembleDebug
+# 输出：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Frame Stitching
+---
 
-```
-Frame N height = frameH, scroll step = stepPx
-overlap  = frameH - stepPx   ← rows shared with previous frame
-cropY    = overlap            ← start of new content
-new rows = frameH - overlap
+## License
 
-drawBitmap(croppedFrame, offsetY)
-offsetY += new rows
-```
-
-Memory: `RGB_565` config (50% less than `ARGB_8888`), intermediate bitmaps recycled immediately.
-
-### Known Limitations
-
-- `SurfaceControl.screenshot()` is a hidden API accessed via reflection — may break on future AOSP versions
-- `screencap` path/behavior may differ on heavily customized ROMs
-- Android 10+ requires a foreground service for MediaProjection (notification icon shown)
-- AccessibilityService requirement is an Android platform constraint, not bypassable for regular apps
+Apache License 2.0 — see [LICENSE](LICENSE).

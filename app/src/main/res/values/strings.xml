@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">LongScreenshot</string>
-    <string name="accessibility_service_description">LongScreenshot 需要无障碍服务权限以模拟滑动手势，用于自动滚动截取长图。本服务不收集任何隐私数据。</string>
+    <string name="tile_label">长截图</string>
+    <string name="shortcut_start_capture">开始长截图</string>
 </resources>
