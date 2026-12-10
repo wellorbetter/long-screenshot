@@ -30,12 +30,12 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
       - name: Install NDK
         run: sdkmanager --install "ndk;27.2.12479018"
       - name: Build Rust JNI libraries
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: ./scripts/build-rust.sh
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" ./scripts/build-rust.sh
       - name: Build Debug APK
         run: ./gradlew assembleDebug
       - name: Upload APK artifact
