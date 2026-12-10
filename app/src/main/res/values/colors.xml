@@ -1,22 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Teal-based Material 3 color scheme -->
-    <color name="md_theme_primary">#006B5E</color>
+    <color name="canvas_bg">#F5F6F8</color>
+    <color name="surface_bg">#FFFFFF</color>
+    <color name="surface_subtle">#EEF1F6</color>
+    <color name="hairline">#E4E8F0</color>
+    <color name="ink_primary">#10141C</color>
+    <color name="ink_secondary">#636E80</color>
+    <color name="accent_cobalt">#1D4ED8</color>
+    <color name="accent_cobalt_soft">#EBF2FF</color>
+    <color name="warning_bg">#FEF3C7</color>
+    <color name="warning_ink">#92400E</color>
+
+    <!-- Keep Material3 theme tokens aligned -->
+    <color name="md_theme_primary">#1D4ED8</color>
     <color name="md_theme_onPrimary">#FFFFFF</color>
-    <color name="md_theme_primaryContainer">#7CF8DE</color>
-    <color name="md_theme_onPrimaryContainer">#00201B</color>
-    <color name="md_theme_secondary">#4B635C</color>
+    <color name="md_theme_primaryContainer">#DBEAFE</color>
+    <color name="md_theme_onPrimaryContainer">#1E3A8A</color>
+    <color name="md_theme_secondary">#334155</color>
     <color name="md_theme_onSecondary">#FFFFFF</color>
-    <color name="md_theme_secondaryContainer">#CDE8DF</color>
-    <color name="md_theme_onSecondaryContainer">#07201A</color>
-    <color name="md_theme_tertiary">#416278</color>
+    <color name="md_theme_secondaryContainer">#E2E8F0</color>
+    <color name="md_theme_onSecondaryContainer">#0F172A</color>
+    <color name="md_theme_tertiary">#059669</color>
     <color name="md_theme_onTertiary">#FFFFFF</color>
-    <color name="md_theme_error">#BA1A1A</color>
+    <color name="md_theme_error">#DC2626</color>
     <color name="md_theme_onError">#FFFFFF</color>
-    <color name="md_theme_errorContainer">#FFDAD6</color>
-    <color name="md_theme_surface">#FAFDFB</color>
-    <color name="md_theme_onSurface">#191C1B</color>
-    <color name="md_theme_surfaceVariant">#DBE5E0</color>
-    <color name="md_theme_onSurfaceVariant">#3F4945</color>
-    <color name="md_theme_outline">#6F7975</color>
+    <color name="md_theme_errorContainer">#FEE2E2</color>
+    <color name="md_theme_surface">#F5F6F8</color>
+    <color name="md_theme_onSurface">#10141C</color>
+    <color name="md_theme_surfaceVariant">#EEF1F6</color>
+    <color name="md_theme_onSurfaceVariant">#636E80</color>
+    <color name="md_theme_outline">#D8DEE9</color>
 </resources>

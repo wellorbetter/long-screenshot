@@ -1,57 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
-
-    <com.google.android.material.appbar.AppBarLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fitsSystemWindows="true"
-        app:liftOnScroll="true">
-
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/toolbar"
-            android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            app:title="LongScreenshot"
-            app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge" />
-
-    </com.google.android.material.appbar.AppBarLayout>
+    android:background="@color/canvas_bg"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+        android:paddingHorizontal="24dp"
+        android:paddingTop="22dp"
+        android:paddingBottom="26dp">
 
-        <!-- 方案状态 Chip -->
-        <com.google.android.material.chip.Chip
-            android:id="@+id/tvStrategy"
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="检测方案中…"
-            android:checkable="false"
-            app:chipIcon="@android:drawable/ic_menu_info_details"
-            app:chipBackgroundColor="?attr/colorSecondaryContainer"
-            android:textColor="?attr/colorOnSecondaryContainer"
-            android:layout_marginBottom="12dp" />
+            android:text="长截图"
+            android:textAppearance="?attr/textAppearanceHeadlineLarge"
+            android:textColor="@color/ink_primary"
+            android:textStyle="bold" />
 
-        <!-- 无障碍引导卡片 -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardAccessibility"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:visibility="gone"
+            android:layout_marginTop="20dp"
+            app:cardBackgroundColor="#142740"
+            app:cardCornerRadius="24dp"
             app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="?attr/colorOutline"
-            app:cardCornerRadius="16dp"
-            app:cardBackgroundColor="?attr/colorErrorContainer">
+            app:strokeWidth="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -59,121 +38,184 @@
                 android:orientation="vertical"
                 android:padding="20dp">
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="⚠️ 需要开启无障碍服务"
-                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                    android:textColor="?attr/colorError" />
+                <ImageView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_m3_shutter"
+                    app:tint="#A6C9FF" />
 
                 <TextView
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="长截图需要模拟滑动手势，这是 Android 系统对普通应用的唯一授权方式。\n\n本服务仅用于注入滑动手势，不监听您的任何输入内容和隐私数据。"
-                    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="?attr/colorOnSurface"
-                    android:lineSpacingMultiplier="1.4" />
+                    android:layout_marginTop="14dp"
+                    android:text="上下左右，拖到想截的地方"
+                    android:textAppearance="?attr/textAppearanceTitleLarge"
+                    android:textColor="#FFFFFF" />
 
                 <TextView
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="开启步骤："
-                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="1. 点击下方按钮，跳转到系统无障碍设置\n2. 找到「LongScreenshot」\n3. 点击开启 → 确认允许\n4. 返回本应用即可使用"
-                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:lineSpacingMultiplier="1.5" />
+                    android:layout_marginTop="6dp"
+                    android:text="打开目标页面，点开始后自由拖动。截够了就点完成。"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="#C5D6EE" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnGoAccessibility"
+                    android:id="@+id/btnStartCapture"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="前往开启无障碍服务"
-                    app:icon="@android:drawable/ic_menu_manage"
-                    app:iconGravity="textStart"
-                    style="@style/Widget.Material3.Button.TonalButton" />
-
+                    android:layout_height="52dp"
+                    android:layout_marginTop="20dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="准备长截图"
+                    android:textColor="#17315A"
+                    app:backgroundTint="#D8E7FF"
+                    app:cornerRadius="13dp" />
             </LinearLayout>
 
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 操作按钮行 -->
+        <LinearLayout
+            android:id="@+id/bannerOverlayPerm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="开启悬浮窗权限，即可在目标页面控制截图。"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="@color/ink_secondary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlayPerm"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="去授权" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvRecentHeader"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="最近截图"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="@color/ink_primary"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/cardRecent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@color/surface_subtle"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ivRecentThumb"
+                android:layout_width="51dp"
+                android:layout_height="56dp"
+                android:background="@color/surface_bg"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/tvRecentDim"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="@color/ink_primary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRecentPreview"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="查看" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="截图设置"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="@color/ink_primary" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switchFloatingBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:minHeight="52dp"
+            android:text="显示侧边截图按钮"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="@color/ink_primary" />
+
+        <com.google.android.material.divider.MaterialDivider
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:dividerColor="@color/hairline" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="16dp">
+            android:layout_marginTop="11dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStart"
+            <TextView
                 android:layout_width="0dp"
-                android:layout_height="56dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
-                android:text="开始截图"
-                app:icon="@android:drawable/ic_menu_camera"
-                app:iconGravity="textStart"
-                app:cornerRadius="16dp"
-                style="@style/Widget.Material3.Button" />
+                android:text="控制条位置"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="@color/ink_primary" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStop"
-                android:layout_width="0dp"
-                android:layout_height="56dp"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:text="停止"
-                app:icon="@android:drawable/ic_media_pause"
-                app:iconGravity="textStart"
-                app:cornerRadius="16dp"
-                style="@style/Widget.Material3.Button.OutlinedButton" />
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleBarPos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPosTop"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:minWidth="60dp"
+                    android:text="顶部" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPosBottom"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:minWidth="60dp"
+                    android:text="底部" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
-        <!-- 预览区域 -->
-        <com.google.android.material.card.MaterialCardView
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="?attr/colorOutline"
-            app:cardBackgroundColor="?attr/colorSurfaceVariant">
-
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent">
-
-                <ImageView
-                    android:id="@+id/imageView"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="fitCenter" />
-
-                <!-- 空状态提示 -->
-                <TextView
-                    android:id="@+id/tvEmptyHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:text="点击「开始截图」预览将在此显示"
-                    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-            </FrameLayout>
-
-        </com.google.android.material.card.MaterialCardView>
-
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="也可以在系统快捷设置中添加「长截图」。"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/ink_secondary" />
     </LinearLayout>
-
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+</androidx.core.widget.NestedScrollView>
