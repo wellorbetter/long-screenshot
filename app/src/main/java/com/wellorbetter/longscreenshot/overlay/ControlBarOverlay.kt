@@ -20,7 +20,7 @@ import com.wellorbetter.longscreenshot.core.PushReport
 import com.wellorbetter.longscreenshot.core.PushStatus
 
 /**
- * Non-intrusive optical control bar docked inside the status-bar or navigation-bar inset region.
+ * Capture controls docked next to the status or navigation bar.
  * Two-stage workflow:
  *   READY     -> user navigates to any app, then taps "开始"
  *   CAPTURING -> user scrolls freely (vertical/horizontal), then taps "完成"
@@ -132,7 +132,7 @@ class ControlBarOverlay(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = if (position == ControlBarPosition.TOP) Gravity.TOP else Gravity.BOTTOM
-            y = 0
+            y = if (position == ControlBarPosition.TOP) insetHeightPx else 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
