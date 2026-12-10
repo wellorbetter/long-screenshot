@@ -65,7 +65,9 @@ class CaptureSessionService : Service() {
 
     private val recording = AtomicBoolean(false)
     private val finishing = AtomicBoolean(false)
-    private var lastFrameMs = 0L
+    private var lastUiMs = 0L
+    private var gapSinceMs = 0L
+    private var lastStatus: PushStatus? = null
     private var lastGapVibrateMs = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -149,14 +151,13 @@ class CaptureSessionService : Service() {
             controlBar = bar
         }
 
-        val safeExtra = (8 * resources.displayMetrics.density).toInt()
         cropTop = if (barPos == ControlBarPosition.TOP && overlayShown) {
-            maxOf(statusBarH, bar.occupiedHeightPx) + safeExtra
+            statusBarH + bar.occupiedHeightPx
         } else {
             statusBarH
         }
         cropBottom = if (barPos == ControlBarPosition.BOTTOM && overlayShown) {
-            maxOf(navBarH, bar.occupiedHeightPx) + safeExtra
+            navBarH + bar.occupiedHeightPx
         } else {
             navBarH
         }
@@ -195,14 +196,21 @@ class CaptureSessionService : Service() {
     private fun beginStitching() {
         if (!isRunning || finishing.get() || !recording.compareAndSet(false, true)) return
 
+        val overlayInsets = controlBar?.cropInsets(getScreenMetrics().second)
+        val top = overlayInsets?.first?.takeIf { it > 0 } ?: cropTop
+        val bottom = overlayInsets?.second?.takeIf { it > 0 } ?: cropBottom
+        Log.i(TAG, "Starting stitch cropTop=$top cropBottom=$bottom")
+
         workerHandler?.post {
             stitcher?.close()
-            stitcher = NativeStitcher(cropTop = cropTop, cropBottom = cropBottom)
-            lastFrameMs = 0L
+            stitcher = NativeStitcher(cropTop = top, cropBottom = bottom)
+            lastUiMs = 0L
+            gapSinceMs = 0L
+            lastStatus = null
 
             // Immediately grab the latest frame already sitting in ImageReader as Frame #1
             // so even if the screen is static right when user taps Start, Frame #1 is captured.
-            imageReader?.let { consumeLatestImage(it, force = true) }
+            imageReader?.let { consumeLatestImage(it) }
         }
 
         mainHandler.post {
@@ -221,10 +229,10 @@ class CaptureSessionService : Service() {
             }
             return
         }
-        consumeLatestImage(reader, force = false)
+        consumeLatestImage(reader)
     }
 
-    private fun consumeLatestImage(reader: ImageReader, force: Boolean) {
+    private fun consumeLatestImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
         } catch (_: Exception) {
@@ -232,10 +240,7 @@ class CaptureSessionService : Service() {
         } ?: return
 
         try {
-            if (!recording.get() || finishing.get()) return
             val now = SystemClock.uptimeMillis()
-            if (!force && now - lastFrameMs < FRAME_INTERVAL_MS) return
-            lastFrameMs = now
 
             val plane = image.planes[0]
             val t0 = SystemClock.elapsedRealtime()
@@ -247,17 +252,27 @@ class CaptureSessionService : Service() {
             ) ?: return
             val costMs = SystemClock.elapsedRealtime() - t0
 
-            if (report.status == PushStatus.GAP_DETECTED && now - lastGapVibrateMs > 800L) {
-                lastGapVibrateMs = now
-                vibrateLight(25L)
+            if (report.status == PushStatus.GAP_DETECTED) {
+                if (gapSinceMs == 0L) gapSinceMs = now
+                if (now - gapSinceMs < 280L) return
+                if (now - lastGapVibrateMs > 1200L) {
+                    lastGapVibrateMs = now
+                    vibrateLight(25L)
+                }
+            } else {
+                gapSinceMs = 0L
             }
 
-            if (report.status != PushStatus.UNCHANGED) {
+            if (report.status != PushStatus.UNCHANGED || lastStatus == PushStatus.GAP_DETECTED) {
                 Log.i(
                     TAG,
                     "frame status=${report.status} dir=${report.direction} count=${report.frameCount} size=${report.totalWidth}x${report.totalHeight} (${costMs}ms)",
                 )
-                mainHandler.post { controlBar?.update(report) }
+                if (report.status != lastStatus || now - lastUiMs >= 140L) {
+                    lastStatus = report.status
+                    lastUiMs = now
+                    mainHandler.post { if (!finishing.get()) controlBar?.update(report) }
+                }
             }
         } finally {
             image.close()
@@ -275,7 +290,10 @@ class CaptureSessionService : Service() {
         }
 
         workerHandler?.post {
-            imageReader?.setOnImageAvailableListener(null, null)
+            imageReader?.let { reader ->
+                reader.setOnImageAvailableListener(null, null)
+                if (shouldSave) consumeLatestImage(reader)
+            }
             try { virtualDisplay?.release() } catch (_: Exception) {}
             try { imageReader?.close() } catch (_: Exception) {}
             try { projection?.unregisterCallback(projectionCallback) } catch (_: Exception) {}
@@ -284,6 +302,7 @@ class CaptureSessionService : Service() {
             imageReader = null
             projection = null
 
+            val capturedPartOnly = gapSinceMs != 0L
             val activeStitcher = stitcher
             stitcher = null
 
@@ -334,6 +353,9 @@ class CaptureSessionService : Service() {
                 FloatingButtonService.setTempHidden(this, false)
 
                 if (savedUri != null) {
+                    if (capturedPartOnly) {
+                        Toast.makeText(this, "已保存可拼接的部分", Toast.LENGTH_SHORT).show()
+                    }
                     prefs.lastSavedUri = savedUri.toString()
                     prefs.lastThumbPath = thumbFile.absolutePath
                     prefs.lastDimensions = "${result.width}×${result.height}"
@@ -465,7 +487,6 @@ class CaptureSessionService : Service() {
         private const val TAG = "LongSS"
         private const val CHANNEL_ID = "long_ss_capture"
         private const val NOTIF_ID = 2001
-        private const val FRAME_INTERVAL_MS = 33L
 
         const val ACTION_PREPARE = "com.wellorbetter.longscreenshot.CAPTURE_PREPARE"
         const val ACTION_BEGIN_STITCH = "com.wellorbetter.longscreenshot.CAPTURE_BEGIN"

@@ -1,10 +1,15 @@
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::blender::{blend_horizontal, blend_vertical};
 use crate::encoder::{write_horizontal_png, write_thumbnail_png, write_vertical_png};
 use crate::frame::{CropInsets, RgbImage};
-use crate::matcher::{match_frames, refine_keyframe_delta, Direction, MatchOutcome};
+use crate::matcher::{
+    detect_horizontal_sticky, detect_vertical_sticky, match_frames, Direction, MatchOutcome,
+    StickyMargins,
+};
+use crate::translation::{register, Point, Registration, Signature};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -33,45 +38,80 @@ pub struct FinishResult {
     pub frame_count: usize,
 }
 
-/// Two-stage panoramic stitching session supporting all 4 scroll directions:
-/// Stage 1 (Capture): 30fps incremental tracking; stores sparse full keyframes (~55% stride)
-///                    preserving generous ~45% overlap regions.
-/// Stage 2 (Finish):  2D static-region masking + DP minimum-error seam + multi-band Laplacian
-///                    pyramid blending so both regular apps and parallax/gradient screens stitch
-///                    without hard seam lines.
+#[derive(Clone)]
+pub(crate) struct Placement {
+    pub origin: Point,
+    pub image: Arc<RgbImage>,
+}
+
+#[derive(Default)]
+struct FixedEdges(Option<StickyMargins>);
+
+impl FixedEdges {
+    fn observe(&mut self, margins: StickyMargins) {
+        self.0 = Some(match self.0 {
+            Some(old) => StickyMargins {
+                start: old.start.min(margins.start),
+                end: old.end.min(margins.end),
+            },
+            None => margins,
+        });
+    }
+
+    // For 2D output only remove sizeable fixed chrome. Very thin coincident
+    // borders might belong to the draggable content.
+    fn for_canvas(&self, span: usize) -> StickyMargins {
+        let margins = self.margins();
+        let minimum = (span / 40).max(20);
+        StickyMargins {
+            start: if margins.start >= minimum {
+                margins.start
+            } else {
+                0
+            },
+            end: if margins.end >= minimum {
+                margins.end
+            } else {
+                0
+            },
+        }
+    }
+
+    fn margins(&self) -> StickyMargins {
+        self.0.unwrap_or(StickyMargins { start: 0, end: 0 })
+    }
+}
+
+/// Tracks signed viewport coordinates. Keep intermediate keyframes to bridge
+/// motion and retain the previous endpoint whenever the user changes direction.
 pub struct StitchSession {
     insets: CropInsets,
+    frames: Vec<Placement>,
+    current: Option<(Placement, Signature)>,
+    low: Point,
+    high: Point,
+    velocity: Point,
     direction: Direction,
-    last_frame: Option<RgbImage>,
-    /// First full frame (untrimmed) for single-frame fallback and sticky-start extraction.
-    first_frame: Option<RgbImage>,
-    /// Keyframe dynamic-ROI images `(roi_image, delta_from_prev_keyframe)` in capture order.
-    keyframes: Vec<(RgbImage, usize)>,
-    /// Latest tracked frame not yet promoted to a keyframe.
-    pending_frame: Option<RgbImage>,
-    pending_delta: usize,
-    sticky_start: usize,
-    sticky_end: usize,
     frame_count: usize,
-    total_width: usize,
-    total_height: usize,
+    vertical_edges: FixedEdges,
+    horizontal_edges: FixedEdges,
+    has_parallax: bool,
 }
 
 impl StitchSession {
     pub fn new(insets: CropInsets) -> Self {
         Self {
             insets,
+            frames: Vec::new(),
+            current: None,
+            low: Point::default(),
+            high: Point::default(),
+            velocity: Point::default(),
             direction: Direction::Unknown,
-            last_frame: None,
-            first_frame: None,
-            keyframes: Vec::new(),
-            pending_frame: None,
-            pending_delta: 0,
-            sticky_start: 0,
-            sticky_end: 0,
             frame_count: 0,
-            total_width: 0,
-            total_height: 0,
+            vertical_edges: FixedEdges::default(),
+            horizontal_edges: FixedEdges::default(),
+            has_parallax: false,
         }
     }
 
@@ -90,222 +130,280 @@ impl StitchSession {
     }
 
     pub fn push_rgb(&mut self, frame: RgbImage) -> PushReport {
-        let Some(prev) = self.last_frame.as_ref() else {
-            self.total_width = frame.width;
-            self.total_height = frame.height;
-            self.first_frame = Some(frame.clone());
-            self.last_frame = Some(frame);
+        let signature = Signature::new(&frame);
+        let Some((previous, previous_signature)) = self.current.as_ref() else {
+            let placement = Placement {
+                origin: Point::default(),
+                image: Arc::new(frame),
+            };
+            self.frames.push(placement.clone());
+            self.current = Some((placement, signature));
             self.frame_count = 1;
             return self.report(PushStatus::FirstFrame);
         };
+        let reference = &previous.image;
+        if (reference.width, reference.height) != (frame.width, frame.height) {
+            return self.report(PushStatus::InvalidFrame);
+        }
 
-        match match_frames(prev, &frame, self.direction) {
-            MatchOutcome::Unchanged => self.report(PushStatus::Unchanged),
-            MatchOutcome::ScrolledBack => self.report(PushStatus::ScrolledBack),
-            MatchOutcome::Gap => self.report(PushStatus::GapDetected),
-            MatchOutcome::Forward {
-                direction,
-                delta,
-                sticky,
-                ..
-            } => {
-                if self.direction == Direction::Unknown {
-                    self.direction = direction;
-                    self.sticky_start = sticky.start;
-                    self.sticky_end = sticky.end;
-                    if let Some(first) = self.first_frame.as_ref() {
-                        let roi0 = self.extract_roi(first);
-                        self.keyframes.push((roi0, 0));
+        let delta = match register(
+            reference,
+            &frame,
+            previous_signature,
+            &signature,
+            self.velocity,
+        ) {
+            Registration::Still => return self.report(PushStatus::Unchanged),
+            Registration::Moved(delta) => delta,
+            Registration::Unmatched => {
+                // Retain the foreground-only matcher for wallpapers and other
+                // single-axis pages with a stationary background.
+                match match_frames(reference, &frame, Direction::Unknown) {
+                    MatchOutcome::Forward {
+                        direction,
+                        delta,
+                        confidence,
+                        ..
+                    } if confidence >= 0.9 => {
+                        self.has_parallax = true;
+                        let d = delta as i32;
+                        match direction {
+                            Direction::Left => Point { x: -d, y: 0 },
+                            Direction::Right => Point { x: d, y: 0 },
+                            Direction::Up => Point { x: 0, y: -d },
+                            Direction::Down => Point { x: 0, y: d },
+                            Direction::Unknown => unreachable!(),
+                        }
+                    }
+                    MatchOutcome::Unchanged => return self.report(PushStatus::Unchanged),
+                    _ => return self.report(PushStatus::GapDetected),
+                }
+            }
+        };
+
+        let origin = Point {
+            x: previous.origin.x + delta.x,
+            y: previous.origin.y + delta.y,
+        };
+        let reversed = self.velocity.x * delta.x < 0 || self.velocity.y * delta.y < 0;
+        let turned =
+            (self.velocity.x == 0) != (delta.x == 0) || (self.velocity.y == 0) != (delta.y == 0);
+        let last = self.frames.last().unwrap();
+        if delta.y != 0 && (origin.y - last.origin.y).abs() >= 64 {
+            self.vertical_edges
+                .observe(detect_vertical_sticky(&last.image, &frame));
+        }
+        if delta.x != 0 && (origin.x - last.origin.x).abs() >= 64 {
+            self.horizontal_edges
+                .observe(detect_horizontal_sticky(&last.image, &frame));
+        }
+        let far = (origin.x - last.origin.x).unsigned_abs() as usize >= frame.width * 2 / 5
+            || (origin.y - last.origin.y).unsigned_abs() as usize >= frame.height * 2 / 5;
+        let inside = origin.x >= self.low.x
+            && origin.x <= self.high.x
+            && origin.y >= self.low.y
+            && origin.y <= self.high.y;
+        let straight =
+            self.low.x == self.high.x && delta.x == 0 || self.low.y == self.high.y && delta.y == 0;
+
+        let big_step = delta.x.unsigned_abs() as usize >= frame.width / 3
+            || delta.y.unsigned_abs() as usize >= frame.height / 3;
+        if reversed || turned || big_step {
+            let previous_inside = straight
+                && (previous.origin.x > self.low.x && previous.origin.x < self.high.x
+                    || previous.origin.y > self.low.y && previous.origin.y < self.high.y);
+            if !previous_inside && last.origin != previous.origin {
+                self.frames.push(previous.clone());
+            }
+        }
+
+        let placed = Placement {
+            origin,
+            image: Arc::new(frame),
+        };
+        if far && !(straight && inside) && self.frames.last().unwrap().origin != origin {
+            self.frames.push(placed.clone());
+        }
+
+        self.current = Some((placed, signature));
+        self.velocity = delta;
+        self.direction = if delta.x.abs() > delta.y.abs() {
+            if delta.x > 0 {
+                Direction::Right
+            } else {
+                Direction::Left
+            }
+        } else if delta.y > 0 {
+            Direction::Down
+        } else {
+            Direction::Up
+        };
+        if straight && inside {
+            return self.report(PushStatus::ScrolledBack);
+        }
+        self.low.x = self.low.x.min(origin.x);
+        self.low.y = self.low.y.min(origin.y);
+        self.high.x = self.high.x.max(origin.x);
+        self.high.y = self.high.y.max(origin.y);
+        self.frame_count += 1;
+        self.report(PushStatus::Appended)
+    }
+
+    pub fn finish(
+        &mut self,
+        out_path: &Path,
+        thumb_path: Option<&Path>,
+    ) -> io::Result<FinishResult> {
+        let Some((last, _)) = self.current.as_ref() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no frames captured",
+            ));
+        };
+        if self.frames.last().unwrap().origin != last.origin {
+            self.frames.push(last.clone());
+        }
+
+        let (width, height) = if self.low.x != self.high.x && self.low.y != self.high.y {
+            crate::encoder::write_canvas_png(
+                out_path,
+                thumb_path,
+                &self.frames,
+                self.low,
+                self.high,
+                self.horizontal_edges.for_canvas(last.image.width),
+                self.vertical_edges.for_canvas(last.image.height),
+            )?
+        } else if self.low != self.high {
+            self.finish_axis(out_path, thumb_path)?
+        } else {
+            let strips = [self.frames[0].image.as_ref()];
+            let width = strips[0].width;
+            if let Some(path) = thumb_path {
+                let _ = write_thumbnail_png(path, true, width, &strips);
+            }
+            write_vertical_png(out_path, width, &strips)?
+        };
+        Ok(FinishResult {
+            width,
+            height,
+            frame_count: self.frame_count,
+        })
+    }
+
+    fn finish_axis(
+        &self,
+        out_path: &Path,
+        thumb_path: Option<&Path>,
+    ) -> io::Result<(usize, usize)> {
+        let horizontal = self.low.x != self.high.x;
+        let coordinate = |p: &Placement| if horizontal { p.origin.x } else { p.origin.y };
+        let mut frames: Vec<_> = self.frames.iter().collect();
+        frames.sort_by_key(|p| coordinate(p));
+        frames.dedup_by_key(|p| coordinate(p));
+        let first = &frames[0].image;
+        let last = &frames.last().unwrap().image;
+        let margins = if horizontal {
+            self.horizontal_edges.margins()
+        } else {
+            self.vertical_edges.margins()
+        };
+        let span = if horizontal {
+            first.width
+        } else {
+            first.height
+        };
+        let crop = |image: &RgbImage, start, end| {
+            if horizontal {
+                image.crop_cols(start, end)
+            } else {
+                image.crop_rows(start, end)
+            }
+        };
+        let end = span - margins.end;
+        let mut strips = Vec::new();
+        if self.has_parallax {
+            let body: Vec<_> = frames
+                .iter()
+                .map(|frame| crop(&frame.image, margins.start, end))
+                .collect();
+            let ordered: Vec<_> = body
+                .iter()
+                .enumerate()
+                .map(|(i, image)| {
+                    let delta = if i == 0 {
+                        0
+                    } else {
+                        (coordinate(frames[i]) - coordinate(frames[i - 1])) as usize
+                    };
+                    (image, delta)
+                })
+                .collect();
+            let blended = if horizontal {
+                blend_horizontal(&ordered)
+            } else {
+                blend_vertical(&ordered)
+            };
+            if let Some(body) = blended {
+                if horizontal {
+                    let refs: Vec<_> = ordered.iter().map(|(f, _)| *f).collect();
+                    let (top, _) = crate::blender::detect_orthogonal_vertical_static(&refs);
+                    if margins.start > 0 {
+                        strips
+                            .push(crop(first, 0, margins.start).crop_rows(top, top + body.height));
+                    }
+                    if margins.end > 0 {
+                        strips.push(crop(last, end, span).crop_rows(top, top + body.height));
+                    }
+                } else {
+                    if margins.start > 0 {
+                        strips.push(crop(first, 0, margins.start));
+                    }
+                    if margins.end > 0 {
+                        strips.push(crop(last, end, span));
                     }
                 }
-
-                let roi_span = self.roi_span(&frame);
-                // Keep ~45% overlap between consecutive keyframes for DP seam + multi-band blend.
-                let keyframe_stride = ((roi_span as f32) * 0.55) as usize;
-
-                if self.pending_delta > 0 && self.pending_delta + delta > ((roi_span as f32) * 0.85) as usize {
-                    self.promote_pending();
-                }
-
-                self.pending_delta += delta;
-                self.pending_frame = Some(frame.clone());
-
-                if self.pending_delta >= keyframe_stride {
-                    self.promote_pending();
-                }
-
-                self.last_frame = Some(frame);
-                self.frame_count += 1;
-                self.recompute_totals();
-                self.report(PushStatus::Appended)
+                strips.insert(usize::from(margins.start > 0), body);
             }
         }
-    }
-
-    pub fn finish(&mut self, out_path: &Path, thumb_path: Option<&Path>) -> io::Result<FinishResult> {
-        self.promote_pending();
-
-        let Some(first) = self.first_frame.as_ref() else {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no frames captured"));
-        };
-
-        if self.keyframes.len() <= 1 {
-            let strips = [first];
-            let (w, h) = write_vertical_png(out_path, first.width, &strips)?;
-            if let Some(tp) = thumb_path {
-                let _ = write_thumbnail_png(tp, true, first.width, &strips);
+        if strips.is_empty() {
+            strips.push(crop(first, 0, end));
+            for pair in frames.windows(2) {
+                let delta = (coordinate(pair[1]) - coordinate(pair[0])) as usize;
+                strips.push(crop(
+                    &pair[1].image,
+                    end.saturating_sub(delta).max(margins.start),
+                    end,
+                ));
             }
-            return Ok(FinishResult {
-                width: w,
-                height: h,
-                frame_count: self.frame_count,
-            });
+            if margins.end > 0 {
+                strips.push(crop(last, end, span));
+            }
         }
-
-        // Order keyframes from top->bottom (vertical) or left->right (horizontal)
-        let ordered: Vec<(&RgbImage, usize)> = match self.direction {
-            Direction::Up | Direction::Left => {
-                // Reverse capture order; shift deltas so each entry holds delta from its left/top neighbor
-                let n = self.keyframes.len();
-                let mut v = Vec::with_capacity(n);
-                v.push((&self.keyframes[n - 1].0, 0));
-                for i in (0..(n - 1)).rev() {
-                    let delta = self.keyframes[i + 1].1;
-                    v.push((&self.keyframes[i].0, delta));
-                }
-                v
-            }
-            _ => self.keyframes.iter().map(|(img, d)| (img, *d)).collect(),
-        };
-
-        let is_horizontal = self.direction.is_horizontal();
-        let body = if is_horizontal {
-            blend_horizontal(&ordered)
+        let refs: Vec<_> = strips.iter().collect();
+        let orthogonal = if horizontal {
+            strips[0].height
         } else {
-            blend_vertical(&ordered)
-        }
-        .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "blend failed"))?;
-
-        // Re-attach sticky header/footer (or left/right) from first & last frames along scroll axis
-        let last = self.last_frame.as_ref().unwrap_or(first);
-        let (start_src, end_src) = match self.direction {
-            Direction::Up | Direction::Left => (last, first),
-            _ => (first, last),
+            strips[0].width
         };
-
-        let mut parts: Vec<RgbImage> = Vec::with_capacity(3);
-        if is_horizontal {
-            // Note: body height may have been trimmed by 2D orthogonal static detection
-            let out_h = body.height;
-            let raw_refs: Vec<&RgbImage> = ordered.iter().map(|(f, _)| *f).collect();
-            let (crop_top, _) = crate::blender::detect_orthogonal_vertical_static(&raw_refs);
-            if self.sticky_start > 0 {
-                parts.push(
-                    start_src
-                        .crop_cols(0, self.sticky_start)
-                        .crop_rows(crop_top, crop_top + out_h),
-                );
-            }
-            parts.push(body);
-            if self.sticky_end > 0 {
-                let x0 = end_src.width.saturating_sub(self.sticky_end);
-                parts.push(
-                    end_src
-                        .crop_cols(x0, end_src.width)
-                        .crop_rows(crop_top, crop_top + out_h),
-                );
-            }
-            let refs: Vec<&RgbImage> = parts.iter().collect();
-            let (w, h) = write_horizontal_png(out_path, out_h, &refs)?;
-            if let Some(tp) = thumb_path {
-                let _ = write_thumbnail_png(tp, false, out_h, &refs);
-            }
-            Ok(FinishResult {
-                width: w,
-                height: h,
-                frame_count: self.frame_count,
-            })
-        } else {
-            let out_w = body.width;
-            if self.sticky_start > 0 {
-                parts.push(start_src.crop_rows(0, self.sticky_start));
-            }
-            parts.push(body);
-            if self.sticky_end > 0 {
-                let y0 = end_src.height.saturating_sub(self.sticky_end);
-                parts.push(end_src.crop_rows(y0, end_src.height));
-            }
-            let refs: Vec<&RgbImage> = parts.iter().collect();
-            let (w, h) = write_vertical_png(out_path, out_w, &refs)?;
-            if let Some(tp) = thumb_path {
-                let _ = write_thumbnail_png(tp, true, out_w, &refs);
-            }
-            Ok(FinishResult {
-                width: w,
-                height: h,
-                frame_count: self.frame_count,
-            })
+        if let Some(path) = thumb_path {
+            let _ = write_thumbnail_png(path, !horizontal, orthogonal, &refs);
         }
-    }
-
-    fn extract_roi(&self, frame: &RgbImage) -> RgbImage {
-        if self.direction.is_horizontal() {
-            let x1 = frame.width.saturating_sub(self.sticky_end).max(self.sticky_start + 1);
-            frame.crop_cols(self.sticky_start, x1)
+        if horizontal {
+            write_horizontal_png(out_path, orthogonal, &refs)
         } else {
-            let y1 = frame.height.saturating_sub(self.sticky_end).max(self.sticky_start + 1);
-            frame.crop_rows(self.sticky_start, y1)
-        }
-    }
-
-    fn roi_span(&self, frame: &RgbImage) -> usize {
-        if self.direction.is_horizontal() {
-            frame.width.saturating_sub(self.sticky_start + self.sticky_end).max(1)
-        } else {
-            frame.height.saturating_sub(self.sticky_start + self.sticky_end).max(1)
-        }
-    }
-
-    fn promote_pending(&mut self) {
-        let Some(frame) = self.pending_frame.take() else {
-            self.pending_delta = 0;
-            return;
-        };
-        let approx_delta = self.pending_delta;
-        self.pending_delta = 0;
-        if approx_delta == 0 {
-            return;
-        }
-        let roi = self.extract_roi(&frame);
-        let exact_delta = if let Some((prev_kf, _)) = self.keyframes.last() {
-            refine_keyframe_delta(prev_kf, &roi, self.direction, approx_delta)
-        } else {
-            approx_delta
-        };
-        self.keyframes.push((roi, exact_delta));
-    }
-
-    fn recompute_totals(&mut self) {
-        let Some(first) = self.first_frame.as_ref() else {
-            return;
-        };
-        let sum_deltas: usize = self.keyframes.iter().skip(1).map(|(_, d)| *d).sum();
-        if self.direction.is_horizontal() {
-            self.total_width = first.width + sum_deltas + self.pending_delta;
-            self.total_height = first.height;
-        } else {
-            self.total_width = first.width;
-            self.total_height = first.height + sum_deltas + self.pending_delta;
+            write_vertical_png(out_path, orthogonal, &refs)
         }
     }
 
     fn report(&self, status: PushStatus) -> PushReport {
+        let first = self.frames.first();
         PushReport {
             status,
             direction: self.direction,
             frame_count: self.frame_count,
-            total_width: self.total_width,
-            total_height: self.total_height,
+            total_width: first.map_or(0, |f| f.image.width + (self.high.x - self.low.x) as usize),
+            total_height: first.map_or(0, |f| f.image.height + (self.high.y - self.low.y) as usize),
         }
     }
 }

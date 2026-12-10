@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +14,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.wellorbetter.longscreenshot.R
+import com.wellorbetter.longscreenshot.capture.CaptureSessionService
+import com.wellorbetter.longscreenshot.overlay.FloatingButtonService
 import com.wellorbetter.longscreenshot.core.MediaSaver
 
 class PreviewActivity : AppCompatActivity() {
@@ -39,12 +40,13 @@ class PreviewActivity : AppCompatActivity() {
         val uri = Uri.parse(uriStr)
 
         findViewById<TextView>(R.id.tvPreviewTitle).text =
-            if (dims.isNotEmpty()) "长截图预览 ($dims)" else "长截图预览"
+            dims.ifEmpty { "长截图预览" }
 
-        val iv = findViewById<ImageView>(R.id.ivPreview)
+        val iv = findViewById<PanPreviewView>(R.id.ivPreview)
         val bmp = decodeSafeBitmap(uri)
         if (bmp != null) {
             iv.setImageBitmap(bmp)
+            iv.fit()
         } else {
             Toast.makeText(this, "无法读取图片", Toast.LENGTH_SHORT).show()
         }
@@ -63,6 +65,18 @@ class PreviewActivity : AppCompatActivity() {
             Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show()
             finish()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        FloatingButtonService.setTempHidden(this, true)
+    }
+
+    override fun onStop() {
+        if (!CaptureSessionService.isRunning) {
+            FloatingButtonService.setTempHidden(this, false)
+        }
+        super.onStop()
     }
 
     /**

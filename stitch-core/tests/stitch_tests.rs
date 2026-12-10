@@ -281,3 +281,55 @@ fn horizontal_scroll_left_and_vertical_scroll_up() {
     assert_eq!(v2.status, PushStatus::Appended);
     assert_eq!(v2.total_height, 640 + 400);
 }
+
+#[test]
+fn mixed_axes_save_one_canvas_without_duplicate_or_invented_pixels() {
+    let source = make_textured_canvas(940, 1400);
+    let (w, h) = (400, 560);
+    let mut capture = StitchSession::new(CropInsets::default());
+    let positions = [(140, 110), (140, 396), (440, 396), (290, 396), (290, 95), (200, 95)];
+    for (i, (x, y)) in positions.into_iter().enumerate() {
+        let report = capture.push_rgb(slice_window(&source, x, y, w, h));
+        if i > 0 {
+            assert_eq!(report.status, PushStatus::Appended, "position ({x}, {y})");
+        }
+    }
+
+    let file = std::env::temp_dir().join("test_mixed_capture.png");
+    let result = capture.finish(&file, None).unwrap();
+    assert_eq!((result.width, result.height), (700, 861));
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&file).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut data).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    for y in 0..result.height {
+        for x in 0..result.width {
+            let (cx, cy) = (x + 140, y + 95);
+            let visited = positions.iter().any(|&(px, py)| {
+                (px..px + w).contains(&cx) && (py..py + h).contains(&cy)
+            });
+            let i = (y * result.width + x) * 4;
+            if visited {
+                let (r, g, b) = source.pixel(cx, cy);
+                assert_eq!(data[i..i + 4], [r, g, b, 255], "at ({cx}, {cy})");
+            } else {
+                assert_eq!(data[i + 3], 0, "at ({cx}, {cy})");
+            }
+        }
+    }
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn same_axis_can_extend_beyond_both_ends_after_reversing() {
+    let canvas = make_textured_canvas(370, 1500);
+    let mut capture = StitchSession::new(CropInsets::default());
+    for y in [340, 342, 524, 181, 93, 101, 170] {
+        capture.push_rgb(slice_window(&canvas, 0, y, 370, 510));
+    }
+    let output = std::env::temp_dir().join("test_bidirectional_capture.png");
+    let result = capture.finish(&output, None).unwrap();
+    assert_eq!((result.width, result.height), (370, 510 + 524 - 93));
+    let _ = std::fs::remove_file(output);
+}

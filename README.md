@@ -4,7 +4,7 @@
 
 **No-root, manual-scroll horizontal & vertical long screenshot tool for Android**
 
-免 Root · 自由手动滑动 · 横竖双向实时拼接（Kotlin + Rust JNI 引擎）
+免 Root · 四向手动拼接（Kotlin + Rust JNI 引擎）
 
 [![API](https://img.shields.io/badge/API-26%2B%20(Android%208--16)-brightgreen.svg)](https://developer.android.com/about/versions)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -21,13 +21,9 @@
 **LongScreenshot v2** 采用了和系统手动截长屏一致的交互思路，但完全免 Root、免无障碍，并且**同时支持纵向长图和横向宽图**：
 
 - **零 Root、零无障碍**：基于持久 `MediaProjection + ImageReader` 帧流（不录视频、不生成 mp4），适配 Android 8 ~ 16。
-- **自由手动拖拽，四方向通吃**：授权后自动退回桌面进入待机态，切到任意 App 后点控制条「开始」即可上下左右自由滑动（`↓ / ↑ / → / ←` 自动锁定）；回滑忽略不重影，慢滑不误报。
-- **两阶段 Rust 全景融合引擎 (`stitch-core`)**：`DirectByteBuffer` 零拷贝 30fps 追踪 + 关键帧直接精配准（0 漂移）+ 2D 静止区检测 + DP 最佳弯曲接缝 + 5 层拉普拉斯金字塔多频段融合，同时无痕搞定普通长页和带背景图/视差壁纸的页面，流式导出 PNG 防 OOM。
-- **Material 3 + 原生级触发与完成体验**：
-  - 支持 Android 12+ **Dynamic Color（莫奈动态取色）**与沉浸式边到边界面；
-  - **SystemUI 下拉快捷开关（Quick Settings Tile）** + 可选**侧边半透明小按钮**（截图时自动隐藏不入镜）；
-  - **不入镜控制条**贴合在状态栏或底部导航栏区域，正文 100% 无遮挡；
-  - 结束后左下角弹出**悬浮缩略图卡片**（不打断当前 App），支持点击预览、一键分享、删除或侧滑关闭。
+- **四向手动拖动**：进入目标 App，点击「开始」后可在同一张截图里上下左右拖动、折返和换向；点「完成」保存。回到已采集位置时不会重复拼入，同一张图里未经过的区域保留透明。
+- **连续采帧与 Rust 拼接**：MediaProjection 帧流送入 JNI，优先按二维位移对齐，遇到视差背景时保留单轴前景匹配和接缝融合。系统未提供可重叠画面时，界面会提示拖回上一段。
+- **快捷入口与预览**：支持系统快捷设置和侧边按钮。控制条可停靠顶部或底部，导出时裁掉控制条所在边缘。完成后可从浮动缩略图打开预览，并缩放、拖动查看相册中的原图。
 
 ---
 

@@ -138,7 +138,7 @@ fn is_nearly_identical(a: &RgbImage, b: &RgbImage) -> bool {
     count > 0 && (diff_sum as f32 / (count as f32 * 3.0)) < 1.8
 }
 
-fn detect_vertical_sticky(prev: &RgbImage, curr: &RgbImage) -> StickyMargins {
+pub(crate) fn detect_vertical_sticky(prev: &RgbImage, curr: &RgbImage) -> StickyMargins {
     let w = prev.width;
     let h = prev.height;
     let x0 = (w as f32 * 0.04) as usize;
@@ -187,7 +187,7 @@ fn detect_vertical_sticky(prev: &RgbImage, curr: &RgbImage) -> StickyMargins {
     }
 }
 
-fn detect_horizontal_sticky(prev: &RgbImage, curr: &RgbImage) -> StickyMargins {
+pub(crate) fn detect_horizontal_sticky(prev: &RgbImage, curr: &RgbImage) -> StickyMargins {
     let w = prev.width;
     let h = prev.height;
     let y0 = (h as f32 * 0.04) as usize;

@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -43,6 +44,18 @@ class ControlBarOverlay(
     val occupiedHeightPx: Int
         get() = maxOf(insetHeightPx, dp(42))
 
+    fun cropInsets(displayHeight: Int): Pair<Int, Int>? {
+        val view = rootView ?: return null
+        if (!view.isLaidOut) return null
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return if (position == ControlBarPosition.TOP) {
+            (location[1] + view.height) to 0
+        } else {
+            0 to (displayHeight - location[1])
+        }
+    }
+
     fun show(): Boolean {
         if (!Settings.canDrawOverlays(context)) return false
         if (rootView != null) return true
@@ -51,9 +64,9 @@ class ControlBarOverlay(
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(2), dp(14), dp(2))
+            setPadding(dp(14), dp(2), dp(10), dp(2))
             background = GradientDrawable().apply {
-                setColor(Color.argb(242, 16, 20, 28))
+                setColor(Color.argb(252, 20, 31, 48))
                 setStroke(dp(1), Color.argb(28, 255, 255, 255))
                 val r = dp(14).toFloat()
                 cornerRadii = if (position == ControlBarPosition.TOP) {
@@ -74,17 +87,18 @@ class ControlBarOverlay(
         container.addView(dot)
 
         val info = TextView(context).apply {
-            text = "打开目标页面后点开始"
+            text = "到目标页面后点开始"
             setTextColor(Color.parseColor("#F3F5F8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         infoText = info
         container.addView(info)
 
-        val btnCancel = makeActionChip("取消", Color.argb(36, 255, 255, 255), Color.parseColor("#D1D5DB")) {
+        val btnCancel = makeActionChip("取消", Color.TRANSPARENT, Color.parseColor("#D1D5DB")) {
             onCancel()
         }
         cancelBtn = btnCancel
@@ -92,11 +106,11 @@ class ControlBarOverlay(
             btnCancel,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(28),
+                dp(38),
             ).apply { marginEnd = dp(8) },
         )
 
-        val btnPrimary = makeActionChip("开始", COLOR_READY, Color.WHITE) {
+        val btnPrimary = makeActionChip("开始", COLOR_ACTION, COLOR_ACTION_INK) {
             if (capturing) onFinish() else onStart()
         }
         primaryBtn = btnPrimary
@@ -104,7 +118,7 @@ class ControlBarOverlay(
             btnPrimary,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(28),
+                dp(38),
             ),
         )
 
@@ -133,10 +147,9 @@ class ControlBarOverlay(
     fun enterCapturingState() {
         capturing = true
         statusDot?.background = dotDrawable(COLOR_RECORDING)
-        infoText?.text = "滑动页面自动拼接…"
+        infoText?.text = "拖动页面以扩展截图"
         primaryBtn?.apply {
             text = "完成"
-            background = chipDrawable(COLOR_DONE)
         }
     }
 
@@ -153,22 +166,27 @@ class ControlBarOverlay(
             Direction.UNKNOWN -> ""
         }
 
+        primaryBtn?.text = if (report.status == PushStatus.GAP_DETECTED) "保存已截" else "完成"
         when (report.status) {
             PushStatus.GAP_DETECTED -> {
                 dot.background = dotDrawable(COLOR_WARN)
-                info.text = "滑太快了，稍微回拉接续"
+                info.text = "拖回上一段接续"
             }
-            PushStatus.SCROLLED_BACK -> {
-                dot.background = dotDrawable(COLOR_READY)
-                info.text = "$dirSymbol ${report.totalWidth} × ${report.totalHeight}"
+            PushStatus.SCROLLED_BACK, PushStatus.UNCHANGED -> {
+                dot.background = dotDrawable(COLOR_RECORDING)
+                info.text = if (report.direction == Direction.UNKNOWN) {
+                    "拖动页面以扩展截图"
+                } else {
+                    "$dirSymbol ${report.totalWidth} × ${report.totalHeight}"
+                }
             }
             PushStatus.FIRST_FRAME -> {
                 dot.background = dotDrawable(COLOR_RECORDING)
-                info.text = "已就绪，上下或左右滑动"
+                info.text = "拖动页面以扩展截图"
             }
             PushStatus.APPENDED -> {
                 dot.background = dotDrawable(COLOR_RECORDING)
-                info.text = "$dirSymbol ${report.totalWidth} × ${report.totalHeight}  ${report.frameCount}帧"
+                info.text = "$dirSymbol ${report.totalWidth} × ${report.totalHeight}"
             }
             else -> Unit
         }
@@ -176,7 +194,7 @@ class ControlBarOverlay(
 
     fun showSaving() {
         statusDot?.background = dotDrawable(COLOR_READY)
-        infoText?.text = "正在合成保存…"
+        infoText?.text = "正在保存…"
         primaryBtn?.visibility = View.GONE
         cancelBtn?.visibility = View.GONE
     }
@@ -210,7 +228,7 @@ class ControlBarOverlay(
 
     private fun chipDrawable(color: Int) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(14).toFloat()
+        cornerRadius = dp(11).toFloat()
     }
 
     private fun dotDrawable(color: Int) = GradientDrawable().apply {
@@ -226,9 +244,10 @@ class ControlBarOverlay(
         ).toInt()
 
     companion object {
-        private val COLOR_READY = Color.parseColor("#2563EB")
-        private val COLOR_RECORDING = Color.parseColor("#EF4444")
-        private val COLOR_DONE = Color.parseColor("#059669")
+        private val COLOR_READY = Color.parseColor("#A6C9FF")
+        private val COLOR_ACTION = Color.parseColor("#D8E7FF")
+        private val COLOR_ACTION_INK = Color.parseColor("#17315A")
+        private val COLOR_RECORDING = Color.parseColor("#FE8988")
         private val COLOR_WARN = Color.parseColor("#F59E0B")
     }
 }

@@ -58,7 +58,7 @@ class ResultThumbnailOverlay(private val context: Context) {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(12).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.argb(246, 18, 22, 30))
+                setColor(Color.argb(251, 20, 39, 64))
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), Color.argb(38, 255, 255, 255))
             }
@@ -66,16 +66,17 @@ class ResultThumbnailOverlay(private val context: Context) {
 
         val thumbBitmap = thumbFile?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
         val imgView = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
             if (thumbBitmap != null) {
                 setImageBitmap(thumbBitmap)
             }
             clipToOutline = true
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#232936"))
+                setColor(Color.parseColor("#243A58"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(120), dp(160))
+            layoutParams = LinearLayout.LayoutParams(dp(116), dp(136))
+            contentDescription = "预览长截图"
             setOnClickListener {
                 close()
                 PreviewActivity.open(context, imageUri, "${width} × ${height}")
@@ -97,7 +98,7 @@ class ResultThumbnailOverlay(private val context: Context) {
             gravity = Gravity.CENTER
         }
 
-        val btnShare = makeButton("分享", Color.parseColor("#1D4ED8"), Color.WHITE) {
+        val btnShare = makeButton("分享", Color.parseColor("#D8E7FF"), Color.parseColor("#17315A")) {
             close()
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -108,7 +109,7 @@ class ResultThumbnailOverlay(private val context: Context) {
                 Intent.createChooser(shareIntent, "分享长截图").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
-        val btnDelete = makeButton("删除", Color.argb(36, 255, 255, 255), Color.parseColor("#E5E7EB")) {
+        val btnDelete = makeButton("删除", Color.TRANSPARENT, Color.parseColor("#E5E7EB")) {
             MediaSaver.deleteUri(context, imageUri)
             Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
             close()
@@ -116,11 +117,11 @@ class ResultThumbnailOverlay(private val context: Context) {
 
         actionsRow.addView(
             btnShare,
-            LinearLayout.LayoutParams(0, dp(28), 1f).apply { marginEnd = dp(6) },
+            LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) },
         )
         actionsRow.addView(
             btnDelete,
-            LinearLayout.LayoutParams(0, dp(28), 1f),
+            LinearLayout.LayoutParams(0, dp(36), 1f),
         )
         card.addView(actionsRow)
 
@@ -167,7 +168,7 @@ class ResultThumbnailOverlay(private val context: Context) {
             .start()
 
         mainHandler.removeCallbacks(autoDismissRunnable)
-        mainHandler.postDelayed(autoDismissRunnable, 5500L)
+        mainHandler.postDelayed(autoDismissRunnable, 6500L)
         return true
     }
 

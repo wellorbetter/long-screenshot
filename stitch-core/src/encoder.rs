@@ -147,3 +147,81 @@ pub fn write_thumbnail_png(
 fn to_io_err(e: png::EncodingError) -> io::Error {
     io::Error::new(io::ErrorKind::Other, e.to_string())
 }
+
+/// Rasterize visited rectangles one row at a time. Transparent pixels mark
+/// corners that never came into view, such as when the user makes an L turn.
+pub(crate) fn write_canvas_png(
+    path: &Path,
+    thumb_path: Option<&Path>,
+    frames: &[crate::session::Placement],
+    low: crate::translation::Point,
+    high: crate::translation::Point,
+    horizontal: crate::matcher::StickyMargins,
+    vertical: crate::matcher::StickyMargins,
+) -> io::Result<(usize, usize)> {
+    let first = &frames[0].image;
+    let view_w = first.width - horizontal.start - horizontal.end;
+    let view_h = first.height - vertical.start - vertical.end;
+    let width = (high.x - low.x) as usize + view_w;
+    let height = (high.y - low.y) as usize + view_h;
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(File::create(path)?),
+        width as u32,
+        height as u32,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(to_io_err)?;
+    let mut stream = writer.stream_writer().map_err(to_io_err)?;
+
+    let scale = (320.0 / width as f32).min(640.0 / height as f32).min(1.0);
+    let thumb_w = ((width as f32 * scale).round() as usize).clamp(1, width);
+    let thumb_h = ((height as f32 * scale).round() as usize).clamp(1, height);
+    let mut thumb = Vec::with_capacity(thumb_w * thumb_h * 4);
+    let mut next_thumb_row = 0;
+    let mut row = vec![0; width * 4];
+    for y in 0..height {
+        row.fill(0);
+        for frame in frames.iter().rev() {
+            let x0 = (frame.origin.x - low.x) as usize;
+            let y0 = (frame.origin.y - low.y) as usize;
+            if y < y0 || y - y0 >= view_h {
+                continue;
+            }
+            let start = ((y - y0 + vertical.start) * first.width + horizontal.start) * 3;
+            let src = &frame.image.data[start..start + view_w * 3];
+            for (dst, rgb) in row[x0 * 4..(x0 + view_w) * 4]
+                .chunks_exact_mut(4)
+                .zip(src.chunks_exact(3))
+            {
+                dst[..3].copy_from_slice(rgb);
+                dst[3] = 255;
+            }
+        }
+        io::Write::write_all(&mut stream, &row)?;
+        if thumb_path.is_some()
+            && next_thumb_row < thumb_h
+            && y == next_thumb_row * height / thumb_h
+        {
+            for x in 0..thumb_w {
+                let start = (x * width / thumb_w) * 4;
+                thumb.extend_from_slice(&row[start..start + 4]);
+            }
+            next_thumb_row += 1;
+        }
+    }
+    stream.finish().map_err(to_io_err)?;
+
+    if let Some(path) = thumb_path {
+        if let Ok(file) = File::create(path) {
+            let mut encoder =
+                png::Encoder::new(BufWriter::new(file), thumb_w as u32, thumb_h as u32);
+            encoder.set_color(png::ColorType::Rgba);
+            if let Ok(mut writer) = encoder.write_header() {
+                let _ = writer.write_image_data(&thumb);
+            }
+        }
+    }
+    Ok((width, height))
+}
