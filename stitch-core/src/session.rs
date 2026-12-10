@@ -9,7 +9,7 @@ use crate::matcher::{
     detect_horizontal_sticky, detect_vertical_sticky, match_frames, Direction, MatchOutcome,
     StickyMargins,
 };
-use crate::translation::{register, Point, Registration, Signature};
+use crate::translation::{refine_translation, register, Point, Registration, Signature};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -146,7 +146,7 @@ impl StitchSession {
             return self.report(PushStatus::InvalidFrame);
         }
 
-        let delta = match register(
+        let mut delta = match register(
             reference,
             &frame,
             previous_signature,
@@ -155,31 +155,62 @@ impl StitchSession {
         ) {
             Registration::Still => return self.report(PushStatus::Unchanged),
             Registration::Moved(delta) => delta,
-            Registration::Unmatched => {
-                // Retain the foreground-only matcher for wallpapers and other
-                // single-axis pages with a stationary background.
-                match match_frames(reference, &frame, Direction::Unknown) {
-                    MatchOutcome::Forward {
-                        direction,
-                        delta,
-                        confidence,
-                        ..
-                    } if confidence >= 0.9 => {
+            Registration::Unmatched => match match_frames(reference, &frame, Direction::Unknown) {
+                MatchOutcome::Forward {
+                    direction,
+                    delta,
+                    confidence,
+                    sticky,
+                } if confidence >= 0.9 => {
+                    let d = delta as i32;
+                    let guess = match direction {
+                        Direction::Left => Point { x: -d, y: 0 },
+                        Direction::Right => Point { x: d, y: 0 },
+                        Direction::Up => Point { x: 0, y: -d },
+                        Direction::Down => Point { x: 0, y: d },
+                        Direction::Unknown => unreachable!(),
+                    };
+                    if let Some(exact) = refine_translation(reference, &frame, guess, sticky) {
+                        exact
+                    } else if self.has_parallax || self.frame_count == 1 {
+                        // A stationary wallpaper can obscure translation, but
+                        // a single bad frame must not switch an active session.
                         self.has_parallax = true;
-                        let d = delta as i32;
-                        match direction {
-                            Direction::Left => Point { x: -d, y: 0 },
-                            Direction::Right => Point { x: d, y: 0 },
-                            Direction::Up => Point { x: 0, y: -d },
-                            Direction::Down => Point { x: 0, y: d },
-                            Direction::Unknown => unreachable!(),
-                        }
+                        guess
+                    } else {
+                        return self.report(PushStatus::GapDetected);
                     }
-                    MatchOutcome::Unchanged => return self.report(PushStatus::Unchanged),
-                    _ => return self.report(PushStatus::GapDetected),
                 }
-            }
+                MatchOutcome::Unchanged => return self.report(PushStatus::Unchanged),
+                _ => return self.report(PushStatus::GapDetected),
+            },
         };
+
+        let last = self.frames.last().unwrap();
+        let large_jump = delta.x.unsigned_abs() as usize > frame.width / 3
+            || delta.y.unsigned_abs() as usize > frame.height / 3;
+        if large_jump && !self.has_parallax && last.origin != previous.origin {
+            // Overscroll can stretch the previous frame so a repeated list
+            // row looks like a match farther away. Confirm large jumps from
+            // a retained viewport before committing any new image area.
+            let from_last = Point {
+                x: previous.origin.x - last.origin.x,
+                y: previous.origin.y - last.origin.y,
+            };
+            let guess = Point {
+                x: from_last.x + self.velocity.x,
+                y: from_last.y + self.velocity.y,
+            };
+            let last_signature = Signature::new(&last.image);
+            if let Registration::Moved(checked) =
+                register(&last.image, &frame, &last_signature, &signature, guess)
+            {
+                delta = Point {
+                    x: checked.x - from_last.x,
+                    y: checked.y - from_last.y,
+                };
+            }
+        }
 
         let origin = Point {
             x: previous.origin.x + delta.x,
@@ -188,7 +219,6 @@ impl StitchSession {
         let reversed = self.velocity.x * delta.x < 0 || self.velocity.y * delta.y < 0;
         let turned =
             (self.velocity.x == 0) != (delta.x == 0) || (self.velocity.y == 0) != (delta.y == 0);
-        let last = self.frames.last().unwrap();
         if delta.y != 0 && (origin.y - last.origin.y).abs() >= 64 {
             self.vertical_edges
                 .observe(detect_vertical_sticky(&last.image, &frame));

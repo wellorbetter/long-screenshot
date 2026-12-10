@@ -1,4 +1,5 @@
 use crate::frame::RgbImage;
+use crate::matcher::StickyMargins;
 
 const SCALE: i32 = 8;
 const PATCH: [(i32, i32); 8] = [
@@ -83,6 +84,80 @@ impl Signature {
             }
         }
         anchors
+    }
+
+    fn axis_candidates(&self, next: &Self) -> Vec<Point> {
+        let step_x = (self.width / 30).max(1) as usize;
+        let step_y = (self.height / 60).max(1) as usize;
+        let mut detail = Vec::new();
+        for y in (1..self.height - 1).step_by(step_y) {
+            for x in (1..self.width - 1).step_by(step_x) {
+                let value = self.at(x, y);
+                let contrast =
+                    (value - self.at(x + 1, y)).abs() + (value - self.at(x, y + 1)).abs();
+                if contrast > 12 && (value - next.at(x, y)).abs() > 6 {
+                    detail.push((x, y, value));
+                }
+            }
+        }
+
+        let mut candidates = Vec::new();
+        for horizontal in [false, true] {
+            let span = if horizontal { self.width } else { self.height };
+            let max_shift = span * 7 / 8;
+            let mut shifts = Vec::new();
+            for shift in -max_shift..=max_shift {
+                if shift == 0 {
+                    continue;
+                }
+                let mut error = 0i32;
+                let mut support = 0i32;
+                for &(x, y, value) in &detail {
+                    let (nx, ny) = if horizontal {
+                        (x - shift, y)
+                    } else {
+                        (x, y - shift)
+                    };
+                    if nx <= 0 || nx >= self.width - 1 || ny <= 0 || ny >= self.height - 1 {
+                        continue;
+                    }
+                    let diff = (value - next.at(nx, ny)).abs();
+                    error += diff.min(130) as i32;
+                    support += 1;
+                }
+                if support >= 10 {
+                    let cost =
+                        (error as f32 / support as f32) + 12.0 * shift.abs() as f32 / span as f32;
+                    shifts.push((shift, cost));
+                }
+            }
+            shifts.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+            let mut selected: Vec<i32> = Vec::new();
+            for (shift, _) in shifts {
+                if selected
+                    .iter()
+                    .any(|&previous| (previous - shift).abs() <= 2)
+                {
+                    continue;
+                }
+                selected.push(shift);
+                candidates.push(if horizontal {
+                    Point {
+                        x: shift * SCALE,
+                        y: 0,
+                    }
+                } else {
+                    Point {
+                        x: 0,
+                        y: shift * SCALE,
+                    }
+                });
+                if selected.len() >= 5 {
+                    break;
+                }
+            }
+        }
+        candidates
     }
 
     fn candidates(&self, anchors: &[(i32, i32, [i16; 8])], axial: bool) -> Vec<Point> {
@@ -217,6 +292,52 @@ pub(crate) enum Registration {
     Unmatched,
 }
 
+/// Refine an axial estimate from the foreground matcher before treating it as
+/// non-rigid motion. The original estimator is also useful for dense patterns.
+pub(crate) fn refine_translation(
+    before: &RgbImage,
+    after: &RgbImage,
+    guess: Point,
+    sticky: StickyMargins,
+) -> Option<Point> {
+    let content = |frame: &RgbImage| {
+        if guess.x == 0 {
+            frame.crop_rows(sticky.start, frame.height - sticky.end)
+        } else {
+            frame.crop_cols(sticky.start, frame.width - sticky.end)
+        }
+    };
+    let a = content(before);
+    let b = content(after);
+    let samples = Samples::new(&a, &b);
+    let reverse = Samples::new(&b, &a);
+    let mut best = None;
+    for d in -3..=3 {
+        let offset = if guess.x == 0 {
+            Point {
+                x: 0,
+                y: guess.y + d,
+            }
+        } else {
+            Point {
+                x: guess.x + d,
+                y: 0,
+            }
+        };
+        let inverse = Point {
+            x: -offset.x,
+            y: -offset.y,
+        };
+        if let (Some(a), Some(b)) = (samples.quality(offset, 1), reverse.quality(inverse, 1)) {
+            let agreement = a.min(b);
+            if agreement >= 0.8 && best.is_none_or(|(_, score)| agreement > score) {
+                best = Some((offset, agreement));
+            }
+        }
+    }
+    best.map(|(offset, _)| offset)
+}
+
 pub(crate) fn register(
     before: &RgbImage,
     after: &RgbImage,
@@ -228,43 +349,108 @@ pub(crate) fn register(
     if samples.points.len() < 12 {
         return Registration::Still;
     }
-    let mut best = (Point::default(), 0.0);
-    let mut search = |seed: Point, radius: i32, axial: bool| {
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                let offset = Point {
-                    x: seed.x + dx,
-                    y: seed.y + dy,
-                };
-                if offset == Point::default() || (axial && offset.x != 0 && offset.y != 0) {
-                    continue;
-                }
-                let Some(q) = samples.quality(offset, 2) else {
-                    continue;
-                };
-                if q > best.1 + 0.002 {
-                    best = (offset, q);
+    let reverse = Samples::new(after, before);
+    let mut best = (Point::default(), 0.0f32, 0.0f32);
+    let check = |offset: Point, best: &mut (Point, f32, f32)| {
+        if offset == Point::default() {
+            return;
+        }
+        let Some(forward) = samples.quality(offset, 2) else {
+            return;
+        };
+        if forward < 0.75 {
+            return;
+        }
+        let inverse = Point {
+            x: -offset.x,
+            y: -offset.y,
+        };
+        let Some(backward) = reverse.quality(inverse, 2) else {
+            return;
+        };
+        let agreement = forward.min(backward);
+        // Similar rows can align over a small overlap by accident. Prefer the
+        // candidate with the wider overlap when there is similar evidence.
+        let overlap_loss = offset.x.abs() as f32 / before.width as f32
+            + offset.y.abs() as f32 / before.height as f32;
+        let score = agreement - overlap_loss * 0.13;
+        if score > best.2 + 0.002 {
+            *best = (offset, agreement, score);
+        }
+    };
+
+    for dy in -3..=3 {
+        for dx in -3..=3 {
+            check(
+                Point {
+                    x: previous.x + dx,
+                    y: previous.y + dy,
+                },
+                &mut best,
+            );
+        }
+    }
+    if best.1 >= 0.95 {
+        return Registration::Moved(best.0);
+    }
+
+    // Acceleration or a dropped frame can move beyond the narrow prediction.
+    // Search a wider neighborhood on both axes before using global landmarks.
+    let radius_x = previous.x.abs().clamp(20, 120);
+    let radius_y = previous.y.abs().clamp(20, 120);
+    for dx in previous.x - radius_x..=previous.x + radius_x {
+        check(Point { x: dx, y: 0 }, &mut best);
+    }
+    for dy in previous.y - radius_y..=previous.y + radius_y {
+        check(Point { x: 0, y: dy }, &mut best);
+    }
+    if best.1 >= 0.88 {
+        return Registration::Moved(best.0);
+    }
+
+    for seed in a.axis_candidates(b) {
+        for offset in -SCALE..=SCALE {
+            check(
+                if seed.x == 0 {
+                    Point {
+                        x: 0,
+                        y: seed.y + offset,
+                    }
+                } else {
+                    Point {
+                        x: seed.x + offset,
+                        y: 0,
+                    }
+                },
+                &mut best,
+            );
+        }
+    }
+    if best.2 >= 0.87 {
+        return Registration::Moved(best.0);
+    }
+
+    let anchors = a.landmarks();
+    for axial in [true, false] {
+        for seed in b.candidates(&anchors, axial) {
+            for dy in -SCALE..=SCALE {
+                for dx in -SCALE..=SCALE {
+                    let offset = Point {
+                        x: seed.x + dx,
+                        y: seed.y + dy,
+                    };
+                    if !axial || offset.x == 0 || offset.y == 0 {
+                        check(offset, &mut best);
+                    }
                 }
             }
         }
-        best.1
-    };
+        if best.2 >= 0.87 {
+            return Registration::Moved(best.0);
+        }
+    }
 
-    if search(previous, 3, false) >= 0.95 {
-        return Registration::Moved(best.0);
-    }
-    let anchors = a.landmarks();
-    for seed in b.candidates(&anchors, true) {
-        if search(seed, SCALE, true) >= 0.95 {
-            return Registration::Moved(best.0);
-        }
-    }
-    for seed in b.candidates(&anchors, false) {
-        if search(seed, SCALE, false) >= 0.95 {
-            return Registration::Moved(best.0);
-        }
-    }
-    if best.1 >= 0.78 {
+    if best.2 >= 0.76 {
         Registration::Moved(best.0)
     } else {
         Registration::Unmatched

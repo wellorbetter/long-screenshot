@@ -333,3 +333,41 @@ fn same_axis_can_extend_beyond_both_ends_after_reversing() {
     assert_eq!((result.width, result.height), (370, 510 + 524 - 93));
     let _ = std::fs::remove_file(output);
 }
+
+#[test]
+fn fast_scroll_does_not_skip_to_a_similar_list_row() {
+    let (w, h) = (420, 800);
+    let mut data = vec![247u8; w * 1600 * 3];
+    for row in 0..16 {
+        for y in 8..87 {
+            for x in 8..w - 8 {
+                let offset = ((row * 100 + y) * w + x) * 3;
+                let rgb = if (24..51).contains(&x) && (30..57).contains(&y) {
+                    [30 + (row * 17 % 160) as u8, 85, 155]
+                } else if (68..167).contains(&x) && (37..52).contains(&y)
+                    && (x * 19 + y * 31 + row * 17) % 13 < 6
+                {
+                    [66, 69, 73]
+                } else if (380..389).contains(&x) && (40..49).contains(&y) {
+                    [190, 193, 198]
+                } else {
+                    [255, 255, 255]
+                };
+                data[offset..offset + 3].copy_from_slice(&rgb);
+            }
+        }
+    }
+    let canvas = RgbImage::new(w, 1600, data);
+    let mut capture = StitchSession::new(CropInsets::default());
+    for y in [0, 8, 19, 40, 123, 240, 402, 545, 631, 673, 687, 691, 689, 688] {
+        let result = capture.push_rgb(slice_window(&canvas, 0, y, w, h));
+        assert!(
+            result.total_height <= h + y.max(691),
+            "invalid jump at offset {y}: {result:?}"
+        );
+    }
+    let output = std::env::temp_dir().join("test_repeated_list_capture.png");
+    let result = capture.finish(&output, None).unwrap();
+    assert_eq!((result.width, result.height), (w, h + 691));
+    let _ = std::fs::remove_file(output);
+}
