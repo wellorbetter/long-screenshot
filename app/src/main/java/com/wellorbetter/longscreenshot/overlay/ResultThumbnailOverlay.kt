@@ -110,9 +110,9 @@ class ResultThumbnailOverlay(private val context: Context) {
             )
         }
         val btnDelete = makeButton("删除", Color.TRANSPARENT, Color.parseColor("#E5E7EB")) {
-            MediaSaver.deleteUri(context, imageUri)
-            Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
-            close()
+            val deleted = MediaSaver.deleteUri(context, imageUri)
+            Toast.makeText(context, if (deleted) "已删除" else "未能删除", Toast.LENGTH_SHORT).show()
+            if (deleted) close()
         }
 
         actionsRow.addView(

@@ -34,13 +34,17 @@ object MediaSaver {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore insert failed")
-            resolver.openOutputStream(uri)?.use { out ->
-                sourceFile.inputStream().use { it.copyTo(out) }
-            } ?: throw IllegalStateException("Cannot open MediaStore output stream")
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            uri
+            try {
+                val output = resolver.openOutputStream(uri) ?: error("Gallery output unavailable")
+                output.use { out -> sourceFile.inputStream().use { it.copyTo(out) } }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                check(resolver.update(uri, values, null, null) > 0)
+                uri
+            } catch (failure: Exception) {
+                resolver.delete(uri, null, null)
+                throw failure
+            }
         } else {
             @Suppress("DEPRECATION")
             val dir = File(
@@ -60,7 +64,14 @@ object MediaSaver {
 
     fun deleteUri(context: Context, uri: Uri): Boolean {
         return try {
-            context.contentResolver.delete(uri, null, null) > 0
+            if (context.contentResolver.delete(uri, null, null) == 0) return false
+            val prefs = Prefs(context)
+            if (prefs.lastSavedUri == uri.toString()) {
+                prefs.lastSavedUri = null
+                prefs.lastDimensions = null
+                prefs.lastThumbPath = null
+            }
+            true
         } catch (_: Exception) {
             false
         }

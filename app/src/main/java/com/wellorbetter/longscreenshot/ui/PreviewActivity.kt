@@ -2,8 +2,9 @@ package com.wellorbetter.longscreenshot.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.PointF
+import com.davemorrissey.labs.subscaleview.ImageSource
+import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import android.net.Uri
 import android.os.Bundle
 import android.widget.TextView
@@ -42,14 +43,28 @@ class PreviewActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvPreviewTitle).text =
             dims.ifEmpty { "长截图预览" }
 
-        val iv = findViewById<PanPreviewView>(R.id.ivPreview)
-        val bmp = decodeSafeBitmap(uri)
-        if (bmp != null) {
-            iv.setImageBitmap(bmp)
-            iv.fit()
-        } else {
-            Toast.makeText(this, "无法读取图片", Toast.LENGTH_SHORT).show()
+        val image = findViewById<SubsamplingScaleImageView>(R.id.ivPreview)
+        val mode = findViewById<MaterialButton>(R.id.btnPreviewMode)
+        fun position(overview: Boolean) {
+            val view = previewPosition(image.sWidth, image.sHeight, image.width, image.height, overview)
+            image.maxScale = maxOf(3f, view.scale * 2)
+            image.setScaleAndCenter(view.scale, PointF(view.centerX, view.centerY))
+            mode.text = if (overview) "阅读" else "全图"
+            mode.isSelected = overview
         }
+        mode.setOnClickListener { position(!mode.isSelected) }
+        image.setOnImageEventListener(object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
+            override fun onReady() {
+                mode.isEnabled = true
+                position(false)
+            }
+
+            override fun onImageLoadError(e: Exception) {
+                Toast.makeText(this@PreviewActivity, "图片已移动或无法打开", Toast.LENGTH_LONG).show()
+                finish()
+            }
+        })
+        image.setImage(ImageSource.uri(uri))
 
         findViewById<MaterialButton>(R.id.btnPreviewBack).setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.btnPreviewShare).setOnClickListener {
@@ -61,9 +76,13 @@ class PreviewActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(shareIntent, "分享长截图"))
         }
         findViewById<MaterialButton>(R.id.btnPreviewDelete).setOnClickListener {
-            MediaSaver.deleteUri(this, uri)
-            Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show()
-            finish()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("删除这张长截图？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除") { _, _ ->
+                    if (MediaSaver.deleteUri(this, uri)) finish()
+                    else Toast.makeText(this, "删除失败，原图仍保留", Toast.LENGTH_SHORT).show()
+                }.show()
         }
     }
 
@@ -77,30 +96,6 @@ class PreviewActivity : AppCompatActivity() {
             FloatingButtonService.setTempHidden(this, false)
         }
         super.onStop()
-    }
-
-    /**
-     * Decodes ultra-tall/wide images with downsampling so the rendered Bitmap stays safely
-     * under Android's OpenGL max texture dimension (~4096px).
-     */
-    private fun decodeSafeBitmap(uri: Uri): Bitmap? {
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            }
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            var sample = 1
-            while (maxDim / sample > 4096) {
-                sample *= 2
-            }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            }
-        } catch (_: Exception) {
-            null
-        }
     }
 
     companion object {

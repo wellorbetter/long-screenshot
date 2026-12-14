@@ -41,8 +41,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivRecentThumb: ImageView
     private lateinit var tvRecentDim: TextView
 
+    private var afterNotification: (() -> Unit)? = null
     private val notifPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            val action = afterNotification
+            afterNotification = null
+            action?.invoke()
             refreshUi()
         }
 
@@ -155,7 +159,9 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            afterNotification = action
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
         }
         action()
     }

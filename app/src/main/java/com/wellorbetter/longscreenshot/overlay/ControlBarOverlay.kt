@@ -166,11 +166,11 @@ class ControlBarOverlay(
             Direction.UNKNOWN -> ""
         }
 
-        primaryBtn?.text = if (report.status == PushStatus.GAP_DETECTED) "保存已截" else "完成"
+        primaryBtn?.text = if (report.status == PushStatus.GAP_DETECTED || report.status == PushStatus.INVALID) "保存已截" else "完成"
         when (report.status) {
             PushStatus.GAP_DETECTED -> {
                 dot.background = dotDrawable(COLOR_WARN)
-                info.text = "拖回上一段接续"
+                info.text = "未接上 · 慢慢拖回上一屏"
             }
             PushStatus.SCROLLED_BACK, PushStatus.UNCHANGED -> {
                 dot.background = dotDrawable(COLOR_RECORDING)
@@ -188,7 +188,10 @@ class ControlBarOverlay(
                 dot.background = dotDrawable(COLOR_RECORDING)
                 info.text = "$dirSymbol ${report.totalWidth} × ${report.totalHeight}"
             }
-            else -> Unit
+            PushStatus.INVALID -> {
+                dot.background = dotDrawable(COLOR_WARN)
+                info.text = "画面尺寸变了，请重新开始"
+            }
         }
     }
 

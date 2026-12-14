@@ -1,5 +1,7 @@
 package com.wellorbetter.longscreenshot.capture
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -46,9 +48,18 @@ class CaptureTriggerActivity : AppCompatActivity() {
             finish()
         }
 
+    private val storageLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestProjection() else {
+            Toast.makeText(this, "未获得保存权限，已取消截图", Toast.LENGTH_LONG).show()
+            FloatingButtonService.setTempHidden(this, false)
+            finish()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         goHomeAfterGrant = intent.getBooleanExtra(EXTRA_GO_HOME, false)
+        if (savedInstanceState != null) return
 
         if (CaptureSessionService.isRunning) {
             startService(
@@ -62,6 +73,16 @@ class CaptureTriggerActivity : AppCompatActivity() {
 
         FloatingButtonService.setTempHidden(this, true)
 
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            requestProjection()
+        }
+    }
+
+    private fun requestProjection() {
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             mgr.createScreenCaptureIntent(
