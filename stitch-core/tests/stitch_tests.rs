@@ -371,3 +371,65 @@ fn fast_scroll_does_not_skip_to_a_similar_list_row() {
     assert_eq!((result.width, result.height), (w, h + 691));
     let _ = std::fs::remove_file(output);
 }
+
+fn render(session: &mut StitchSession, tag: &str) -> (Vec<u8>, String) {
+    let file = std::env::temp_dir().join(format!("stitch-{}-{tag}.png", std::process::id()));
+    session.finish(&file, None).unwrap();
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let mut reader = png::Decoder::new(&bytes[..]).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut pixels).unwrap();
+    let info = reader.info().uncompressed_latin1_text.iter()
+        .find(|chunk| chunk.keyword=="LongScreenshot")
+        .map(|chunk|chunk.text.clone()).unwrap_or_default();
+    (pixels,info)
+}
+
+#[test]
+fn short_drag_preserves_every_row_and_one_footer() {
+    let canvas = make_textured_canvas(320, 680);
+    let mut session=StitchSession::new(CropInsets::default());
+    for y in [0, 9, 22, 40] {
+        let mut frame=slice_window(&canvas,0,y,320,640);
+        paint_bar_horizontal(&mut frame,0,52,(47,52,50));
+        paint_bar_horizontal(&mut frame,580,640,(208,211,210));
+        assert_eq!(session.push_rgb(frame).total_height,640+y);
+    }
+    let mut expected=canvas;
+    paint_bar_horizontal(&mut expected,0,52,(47,52,50));
+    paint_bar_horizontal(&mut expected,620,680,(208,211,210));
+    let (pixels,_)=render(&mut session,"short-y");
+    assert_eq!(pixels.len(),expected.data.len());
+    assert_eq!(pixels.iter().zip(&expected.data).position(|(a,b)|a!=b),None);
+}
+
+#[test]
+fn short_horizontal_drag_preserves_one_sidebar() {
+    let mut canvas = make_textured_canvas(680,320);
+    let mut session=StitchSession::new(CropInsets::default());
+    for x in [0, 40] {
+        let mut frame=slice_window(&canvas,x,0,640,320);
+        paint_bar_vertical(&mut frame,580,640,(208,211,210));
+        assert_eq!(session.push_rgb(frame).total_width,640+x);
+    }
+    paint_bar_vertical(&mut canvas,620,680,(208,211,210));
+    let (pixels,_)=render(&mut session,"short-x");
+    assert_eq!(pixels.len(),canvas.data.len());
+    assert_eq!(pixels.iter().zip(&canvas.data).position(|(a,b)|a!=b),None);
+}
+
+#[test]
+fn png_signals_partial_until_the_viewport_reconnects() {
+    let canvas=make_textured_canvas(320,1600);
+    let mut session=StitchSession::new(CropInsets::default());
+    session.push_rgb(slice_window(&canvas,0,0,320,640));
+    let gap=session.push_rgb(slice_window(&canvas,0,900,320,640));
+    assert_eq!(gap.status,PushStatus::GapDetected);
+    let (_,partial)=render(&mut session,"gap");
+    assert!(partial.contains("\"partial\":true"));
+    session.push_rgb(slice_window(&canvas,0,100,320,640));
+    let (_,complete)=render(&mut session,"continued");
+    assert!(complete.contains("\"partial\":false"));
+    assert!(complete.contains("\"extent\":[0,0,0,100]"));
+}
