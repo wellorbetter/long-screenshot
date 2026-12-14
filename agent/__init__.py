@@ -1,0 +1,1 @@
+"""LongScreenshot local tools."""
