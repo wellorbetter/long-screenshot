@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::blender::{blend_horizontal, blend_vertical};
-use crate::encoder::{write_horizontal_png, write_thumbnail_png, write_vertical_png};
+use crate::encoder::{horizontal_png, vertical_png, write_thumbnail_png};
 use crate::frame::{CropInsets, RgbImage};
 use crate::matcher::{
     detect_horizontal_sticky, detect_vertical_sticky, match_frames, Direction, MatchOutcome,
@@ -96,6 +96,7 @@ pub struct StitchSession {
     vertical_edges: FixedEdges,
     horizontal_edges: FixedEdges,
     has_parallax: bool,
+    partial: bool,
 }
 
 impl StitchSession {
@@ -112,6 +113,7 @@ impl StitchSession {
             vertical_edges: FixedEdges::default(),
             horizontal_edges: FixedEdges::default(),
             has_parallax: false,
+            partial: false,
         }
     }
 
@@ -294,25 +296,29 @@ impl StitchSession {
             self.frames.push(last.clone());
         }
 
+        let receipt = format!(
+            r#"{{"version":1,"frames":{},"extent":[{},{},{},{}],"partial":{}}}"#,
+            self.frame_count, self.low.x, self.low.y, self.high.x, self.high.y, self.partial
+        );
         let (width, height) = if self.low.x != self.high.x && self.low.y != self.high.y {
             crate::encoder::write_canvas_png(
                 out_path,
                 thumb_path,
                 &self.frames,
-                self.low,
-                self.high,
+                (self.low, self.high),
+                &receipt,
                 self.horizontal_edges.for_canvas(last.image.width),
                 self.vertical_edges.for_canvas(last.image.height),
             )?
         } else if self.low != self.high {
-            self.finish_axis(out_path, thumb_path)?
+            self.finish_axis(out_path, thumb_path, &receipt)?
         } else {
             let strips = [self.frames[0].image.as_ref()];
             let width = strips[0].width;
             if let Some(path) = thumb_path {
                 let _ = write_thumbnail_png(path, true, width, &strips);
             }
-            write_vertical_png(out_path, width, &strips)?
+            vertical_png(out_path, width, &strips, Some(&receipt))?
         };
         Ok(FinishResult {
             width,
@@ -325,6 +331,7 @@ impl StitchSession {
         &self,
         out_path: &Path,
         thumb_path: Option<&Path>,
+        receipt: &str,
     ) -> io::Result<(usize, usize)> {
         let horizontal = self.low.x != self.high.x;
         let coordinate = |p: &Placement| if horizontal { p.origin.x } else { p.origin.y };
@@ -334,9 +341,10 @@ impl StitchSession {
         let first = &frames[0].image;
         let last = &frames.last().unwrap().image;
         let margins = if horizontal {
-            self.horizontal_edges.margins()
+            self.horizontal_edges.0.unwrap_or_else(|| detect_horizontal_sticky(first, last))
         } else {
-            self.vertical_edges.margins()
+            // A short drag can finish before the first edge observation.
+            self.vertical_edges.0.unwrap_or_else(|| detect_vertical_sticky(first, last))
         };
         let span = if horizontal {
             first.width
@@ -420,13 +428,14 @@ impl StitchSession {
             let _ = write_thumbnail_png(path, !horizontal, orthogonal, &refs);
         }
         if horizontal {
-            write_horizontal_png(out_path, orthogonal, &refs)
+            horizontal_png(out_path, orthogonal, &refs, Some(receipt))
         } else {
-            write_vertical_png(out_path, orthogonal, &refs)
+            vertical_png(out_path, orthogonal, &refs, Some(receipt))
         }
     }
 
-    fn report(&self, status: PushStatus) -> PushReport {
+    fn report(&mut self, status: PushStatus) -> PushReport {
+        self.partial = matches!(status, PushStatus::GapDetected | PushStatus::InvalidFrame);
         let first = self.frames.first();
         PushReport {
             status,

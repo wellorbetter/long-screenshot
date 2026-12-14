@@ -7,6 +7,10 @@ use crate::frame::RgbImage;
 /// Streams vertically stacked RGB24 strips directly into a PNG file without
 /// allocating a full stitched image in memory.
 pub fn write_vertical_png(path: &Path, width: usize, strips: &[&RgbImage]) -> io::Result<(usize, usize)> {
+    vertical_png(path, width, strips, None)
+}
+
+pub(crate) fn vertical_png(path: &Path, width: usize, strips: &[&RgbImage], receipt: Option<&str>) -> io::Result<(usize, usize)> {
     let total_h: usize = strips.iter().map(|s| s.height).sum();
     if width == 0 || total_h == 0 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty image"));
@@ -18,6 +22,9 @@ pub fn write_vertical_png(path: &Path, width: usize, strips: &[&RgbImage]) -> io
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
+    if let Some(info) = receipt {
+        encoder.add_text_chunk("LongScreenshot".into(), info.into()).map_err(to_io_err)?;
+    }
 
     let mut png_writer = encoder.write_header().map_err(to_io_err)?;
     let mut stream = png_writer.stream_writer().map_err(to_io_err)?;
@@ -31,6 +38,10 @@ pub fn write_vertical_png(path: &Path, width: usize, strips: &[&RgbImage]) -> io
 
 /// Streams horizontally concatenated RGB24 strips row-by-row into a PNG file.
 pub fn write_horizontal_png(path: &Path, height: usize, strips: &[&RgbImage]) -> io::Result<(usize, usize)> {
+    horizontal_png(path, height, strips, None)
+}
+
+pub(crate) fn horizontal_png(path: &Path, height: usize, strips: &[&RgbImage], receipt: Option<&str>) -> io::Result<(usize, usize)> {
     let total_w: usize = strips.iter().map(|s| s.width).sum();
     if total_w == 0 || height == 0 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty image"));
@@ -42,6 +53,9 @@ pub fn write_horizontal_png(path: &Path, height: usize, strips: &[&RgbImage]) ->
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
+    if let Some(info) = receipt {
+        encoder.add_text_chunk("LongScreenshot".into(), info.into()).map_err(to_io_err)?;
+    }
 
     let mut png_writer = encoder.write_header().map_err(to_io_err)?;
     let mut stream = png_writer.stream_writer().map_err(to_io_err)?;
@@ -154,11 +168,12 @@ pub(crate) fn write_canvas_png(
     path: &Path,
     thumb_path: Option<&Path>,
     frames: &[crate::session::Placement],
-    low: crate::translation::Point,
-    high: crate::translation::Point,
+    bounds: (crate::translation::Point, crate::translation::Point),
+    receipt: &str,
     horizontal: crate::matcher::StickyMargins,
     vertical: crate::matcher::StickyMargins,
 ) -> io::Result<(usize, usize)> {
+    let (low, high) = bounds;
     let first = &frames[0].image;
     let view_w = first.width - horizontal.start - horizontal.end;
     let view_h = first.height - vertical.start - vertical.end;
@@ -172,6 +187,7 @@ pub(crate) fn write_canvas_png(
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
+    encoder.add_text_chunk("LongScreenshot".into(), receipt.into()).map_err(to_io_err)?;
     let mut writer = encoder.write_header().map_err(to_io_err)?;
     let mut stream = writer.stream_writer().map_err(to_io_err)?;
 
