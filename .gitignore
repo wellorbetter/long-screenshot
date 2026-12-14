@@ -8,5 +8,8 @@
 /captures
 .externalNativeBuild
 .cxx
+__pycache__/
+.pytest_cache/
+.venv/
 /stitch-core/target
 /app/src/main/jniLibs
