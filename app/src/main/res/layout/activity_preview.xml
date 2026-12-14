@@ -37,6 +37,7 @@
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
+            android:minWidth="56dp"
             android:text="分享"
             app:cornerRadius="20dp" />
 
@@ -49,11 +50,20 @@
             android:textColor="?attr/colorError" />
     </LinearLayout>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnPreviewMode"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="center_horizontal"
+        android:enabled="false"
+        android:text="全图" />
+
     <com.google.android.material.divider.MaterialDivider
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <com.wellorbetter.longscreenshot.ui.PanPreviewView
+    <com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
         android:id="@+id/ivPreview"
         android:layout_width="match_parent"
         android:layout_height="0dp"

@@ -32,7 +32,6 @@ import com.wellorbetter.longscreenshot.core.ControlBarPosition
 import com.wellorbetter.longscreenshot.core.MediaSaver
 import com.wellorbetter.longscreenshot.core.NativeStitcher
 import com.wellorbetter.longscreenshot.core.Prefs
-import com.wellorbetter.longscreenshot.core.PushStatus
 import com.wellorbetter.longscreenshot.overlay.ControlBarOverlay
 import com.wellorbetter.longscreenshot.overlay.FloatingButtonService
 import com.wellorbetter.longscreenshot.overlay.ResultThumbnailOverlay
@@ -42,7 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Foreground service owning a single persistent MediaProjection -> ImageReader stream.
  * Lifecycle:
- *   1. ACTION_PREPARE: starts stream & shows control bar in READY state (does NOT stitch yet).
+ *   1. ACTION_PREPARE: shows control bar in READY state without an attached capture surface.
  *      User switches to any target app and scrolls to the desired starting point.
  *   2. ACTION_BEGIN_STITCH (user taps "开始"): begins zero-copy feeding into Rust [NativeStitcher].
  *   3. ACTION_FINISH (user taps "完成"): exports PNG + thumbnail, saves to gallery, shows floating thumbnail card.
@@ -65,10 +64,7 @@ class CaptureSessionService : Service() {
 
     private val recording = AtomicBoolean(false)
     private val finishing = AtomicBoolean(false)
-    private var lastUiMs = 0L
-    private var gapSinceMs = 0L
-    private var lastStatus: PushStatus? = null
-    private var lastGapVibrateMs = 0L
+    private val feedback = CaptureFeedback()
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -177,7 +173,7 @@ class CaptureSessionService : Service() {
 
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         imageReader = reader
-        reader.setOnImageAvailableListener({ r -> onImageAvailable(r) }, handler)
+        reader.setOnImageAvailableListener({ r -> if (!finishing.get()) consumeLatestImage(r) }, handler)
 
         virtualDisplay = proj.createVirtualDisplay(
             "LongScreenshotStream",
@@ -185,7 +181,7 @@ class CaptureSessionService : Service() {
             height,
             density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
+            null,
             null,
             handler,
         )
@@ -204,13 +200,9 @@ class CaptureSessionService : Service() {
         workerHandler?.post {
             stitcher?.close()
             stitcher = NativeStitcher(cropTop = top, cropBottom = bottom)
-            lastUiMs = 0L
-            gapSinceMs = 0L
-            lastStatus = null
-
-            // Immediately grab the latest frame already sitting in ImageReader as Frame #1
-            // so even if the screen is static right when user taps Start, Frame #1 is captured.
-            imageReader?.let { consumeLatestImage(it) }
+            // Attaching now produces an initial frame even on a static page.
+            feedback.reset()
+            virtualDisplay?.surface = imageReader?.surface
         }
 
         mainHandler.post {
@@ -218,18 +210,6 @@ class CaptureSessionService : Service() {
             updateNotification(isRecording = true)
             vibrateLight(15L)
         }
-    }
-
-    private fun onImageAvailable(reader: ImageReader) {
-        if (!recording.get() || finishing.get()) {
-            // Drain buffer while in READY state so the queue always holds the freshest screen frame.
-            try {
-                reader.acquireLatestImage()?.close()
-            } catch (_: Exception) {
-            }
-            return
-        }
-        consumeLatestImage(reader)
     }
 
     private fun consumeLatestImage(reader: ImageReader) {
@@ -243,36 +223,16 @@ class CaptureSessionService : Service() {
             val now = SystemClock.uptimeMillis()
 
             val plane = image.planes[0]
-            val t0 = SystemClock.elapsedRealtime()
             val report = stitcher?.pushFrame(
                 buffer = plane.buffer,
                 width = image.width,
                 height = image.height,
                 rowStride = plane.rowStride,
             ) ?: return
-            val costMs = SystemClock.elapsedRealtime() - t0
-
-            if (report.status == PushStatus.GAP_DETECTED) {
-                if (gapSinceMs == 0L) gapSinceMs = now
-                if (now - gapSinceMs < 280L) return
-                if (now - lastGapVibrateMs > 1200L) {
-                    lastGapVibrateMs = now
-                    vibrateLight(25L)
-                }
-            } else {
-                gapSinceMs = 0L
-            }
-
-            if (report.status != PushStatus.UNCHANGED || lastStatus == PushStatus.GAP_DETECTED) {
-                Log.i(
-                    TAG,
-                    "frame status=${report.status} dir=${report.direction} count=${report.frameCount} size=${report.totalWidth}x${report.totalHeight} (${costMs}ms)",
-                )
-                if (report.status != lastStatus || now - lastUiMs >= 140L) {
-                    lastStatus = report.status
-                    lastUiMs = now
-                    mainHandler.post { if (!finishing.get()) controlBar?.update(report) }
-                }
+            val update = feedback.accept(report.status, now)
+            if (update.warn) vibrateLight(25L)
+            if (update.render) {
+                mainHandler.post { if (!finishing.get()) controlBar?.update(report) }
             }
         } finally {
             image.close()
@@ -282,7 +242,6 @@ class CaptureSessionService : Service() {
     private fun finishSession(save: Boolean) {
         if (!finishing.compareAndSet(false, true)) return
         val wasRecording = recording.getAndSet(false)
-        isRunning = false
 
         val shouldSave = save && wasRecording
         mainHandler.post {
@@ -302,7 +261,7 @@ class CaptureSessionService : Service() {
             imageReader = null
             projection = null
 
-            val capturedPartOnly = gapSinceMs != 0L
+            val capturedPartOnly = feedback.partial
             val activeStitcher = stitcher
             stitcher = null
 
@@ -351,6 +310,7 @@ class CaptureSessionService : Service() {
                 controlBar?.dismiss()
                 controlBar = null
                 FloatingButtonService.setTempHidden(this, false)
+                shutdownService()
 
                 if (savedUri != null) {
                     if (capturedPartOnly) {
@@ -358,7 +318,8 @@ class CaptureSessionService : Service() {
                     }
                     prefs.lastSavedUri = savedUri.toString()
                     prefs.lastThumbPath = thumbFile.absolutePath
-                    prefs.lastDimensions = "${result.width}×${result.height}"
+                    prefs.lastDimensions = "${result.width}×${result.height}" +
+                        if (capturedPartOnly) " · 仅已截部分" else ""
 
                     val overlay = ResultThumbnailOverlay(applicationContext)
                     val shown = overlay.show(
@@ -366,7 +327,6 @@ class CaptureSessionService : Service() {
                         thumbFile = thumbFile,
                         width = result.width,
                         height = result.height,
-                        onDismissed = { shutdownService() },
                     )
                     if (!shown) {
                         Toast.makeText(
@@ -374,11 +334,9 @@ class CaptureSessionService : Service() {
                             "长截图已保存 (${result.width}×${result.height})",
                             Toast.LENGTH_LONG,
                         ).show()
-                        shutdownService()
                     }
                 } else {
                     Toast.makeText(this, "保存相册失败", Toast.LENGTH_SHORT).show()
-                    shutdownService()
                 }
             }
         }
