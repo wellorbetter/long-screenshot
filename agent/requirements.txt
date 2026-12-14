@@ -1,0 +1,2 @@
+-r ../desktop/requirements.txt
+mcp>=1.10,<2

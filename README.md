@@ -31,6 +31,10 @@
 
 [桌面端](desktop/README.md) 可独立框选截图、拼接已有分帧，也能直接查看 Android 发来的 PNG 原图和接续状态。
 
+## Agent 调用
+
+[本机工具](agent/README.md)提供 PNG 拼接、完整性检查和需确认的选区请求。像素读取默认为关闭。
+
 ## 架构概览
 
 ```text
