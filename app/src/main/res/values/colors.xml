@@ -1,33 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="canvas_bg">#F5F6F8</color>
-    <color name="surface_bg">#FFFFFF</color>
-    <color name="surface_subtle">#EEF1F6</color>
-    <color name="hairline">#E4E8F0</color>
-    <color name="ink_primary">#10141C</color>
-    <color name="ink_secondary">#636E80</color>
-    <color name="accent_cobalt">#1D4ED8</color>
-    <color name="accent_cobalt_soft">#EBF2FF</color>
-    <color name="warning_bg">#FEF3C7</color>
-    <color name="warning_ink">#92400E</color>
-
-    <!-- Keep Material3 theme tokens aligned -->
-    <color name="md_theme_primary">#1D4ED8</color>
+    <color name="canvas_bg">#F3F5F0</color>
+    <color name="surface_bg">#FCFDF9</color>
+    <color name="surface_subtle">#E9EEE6</color>
+    <color name="hairline">#D7DED3</color>
+    <color name="glass_top">#FCFCFDF9</color>
+    <color name="glass_base">#F3F3F6F0</color>
+    <color name="glass_rim">#54374B30</color>
+    <color name="ink_primary">#20271F</color>
+    <color name="ink_secondary">#586354</color>
+    <color name="md_theme_primary">#506B48</color>
     <color name="md_theme_onPrimary">#FFFFFF</color>
-    <color name="md_theme_primaryContainer">#DBEAFE</color>
-    <color name="md_theme_onPrimaryContainer">#1E3A8A</color>
-    <color name="md_theme_secondary">#334155</color>
+    <color name="md_theme_primaryContainer">#E3EDDE</color>
+    <color name="md_theme_onPrimaryContainer">#324B2D</color>
+    <color name="md_theme_secondary">#566450</color>
     <color name="md_theme_onSecondary">#FFFFFF</color>
-    <color name="md_theme_secondaryContainer">#E2E8F0</color>
-    <color name="md_theme_onSecondaryContainer">#0F172A</color>
-    <color name="md_theme_tertiary">#059669</color>
+    <color name="md_theme_secondaryContainer">#E6ECE2</color>
+    <color name="md_theme_onSecondaryContainer">#344330</color>
+    <color name="md_theme_tertiary">#44655D</color>
     <color name="md_theme_onTertiary">#FFFFFF</color>
-    <color name="md_theme_error">#DC2626</color>
+    <color name="md_theme_error">#A93128</color>
     <color name="md_theme_onError">#FFFFFF</color>
-    <color name="md_theme_errorContainer">#FEE2E2</color>
-    <color name="md_theme_surface">#F5F6F8</color>
-    <color name="md_theme_onSurface">#10141C</color>
-    <color name="md_theme_surfaceVariant">#EEF1F6</color>
-    <color name="md_theme_onSurfaceVariant">#636E80</color>
-    <color name="md_theme_outline">#D8DEE9</color>
+    <color name="md_theme_errorContainer">#FFDAD6</color>
+    <color name="warning_ink">#A45200</color>
+    <color name="warning_bg">#FFEACA</color>
+    <color name="md_theme_surface">@color/canvas_bg</color>
+    <color name="md_theme_onSurface">@color/ink_primary</color>
+    <color name="md_theme_surfaceVariant">@color/surface_subtle</color>
+    <color name="md_theme_onSurfaceVariant">@color/ink_secondary</color>
+    <color name="md_theme_outline">@color/hairline</color>
 </resources>

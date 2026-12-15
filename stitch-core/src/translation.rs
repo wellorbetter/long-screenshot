@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::frame::RgbImage;
 use crate::matcher::StickyMargins;
 
@@ -23,6 +25,8 @@ pub(crate) struct Signature {
     width: i32,
     height: i32,
     luma: Vec<i16>,
+    rows: Vec<u64>,
+    unique: HashMap<u64, i32>,
 }
 
 impl Signature {
@@ -43,11 +47,80 @@ impl Signature {
                 luma.push((sum / 16) as i16);
             }
         }
+        // Only unique strips can distinguish two otherwise identical bubbles.
+        // Skip screen edges where scroll indicators can transiently appear.
+        let mut unique = HashMap::with_capacity(image.height);
+        let mut lines = Vec::with_capacity(image.height);
+        let inset = image.width / 24;
+        for y in 0..image.height {
+            let mut key = 0_u64;
+            for x in (inset..image.width - inset).step_by((image.width / 80).max(1)) {
+                let (r, g, b) = image.pixel(x, y);
+                let pixel = u32::from_be_bytes([0, r, g, b]);
+                key = key.wrapping_mul(16777619) ^ u64::from(pixel);
+            }
+            lines.push(key);
+        }
+        let mut rows = Vec::with_capacity(lines.len());
+        for (y, band) in lines.windows(7).enumerate() {
+            let key = band[0] ^ band[2].rotate_left(19) ^ band[6].rotate_left(41);
+            rows.push(key);
+            unique
+                .entry(key)
+                .and_modify(|v| *v = -1)
+                .or_insert(y as i32);
+        }
         Self {
+            rows,
+            unique,
             width: w,
             height: h,
             luma,
         }
+    }
+
+    pub fn vertical_shift(&self, next: &Self) -> Option<i32> {
+        let mut votes = HashMap::new();
+        let mut total = 0;
+        for (key, &y) in &self.unique {
+            if y < 0 {
+                continue;
+            }
+            if let Some(&ny) = next.unique.get(key) {
+                if ny >= 0 && ny != y {
+                    *votes.entry(y - ny).or_insert(0) += 1;
+                    total += 1;
+                }
+            }
+        }
+        votes
+            .into_iter()
+            .find_map(|(dy, n)| (n >= 12 && n * 4 >= total * 3).then_some(dy))
+    }
+
+    // Matching only the repeated layout while the identifying rows disagree
+    // is evidence of a gap. Leave non-rigid and untextured images to the matcher.
+    pub fn layout_only(&self, next: &Self, dy: i32) -> bool {
+        let mut repeated = 0;
+        let mut distinct = 0;
+        let mut agreed = 0;
+        for (y, key) in self.rows.iter().enumerate() {
+            let Some(other) = next.rows.get((y as i32 - dy) as usize) else {
+                continue;
+            };
+            if self.unique[key] >= 0 {
+                if next.rows[y] == *key {
+                    continue;
+                }
+                distinct += 1;
+                if key == other {
+                    agreed += 1;
+                }
+            } else if key == other {
+                repeated += 1;
+            }
+        }
+        repeated >= 12 && distinct >= 12 && agreed * 2 < distinct
     }
 
     #[inline]
@@ -161,7 +234,7 @@ impl Signature {
     }
 
     fn candidates(&self, anchors: &[(i32, i32, [i16; 8])], axial: bool) -> Vec<Point> {
-        let mut votes = std::collections::HashMap::<(i32, i32), usize>::new();
+        let mut votes = HashMap::<(i32, i32), usize>::new();
         for &(ax, ay, ref a) in anchors {
             let mut best = [(i16::MAX, 0, 0); 4];
             let mut consider = |x, y| {

@@ -433,3 +433,68 @@ fn png_signals_partial_until_the_viewport_reconnects() {
     assert!(complete.contains("\"partial\":false"));
     assert!(complete.contains("\"extent\":[0,0,0,100]"));
 }
+
+fn message_list() -> RgbImage {
+    let (w, h) = (420, 4200);
+    let mut canvas = RgbImage::new(w, h, vec![235; w * h * 3]);
+    for row in 0..50 {
+        let left = if row % 3 == 0 { 90 } else { 18 };
+        for y in 4..80 {
+            for x in 0..300 {
+                let slot = ((row * 84 + y) * w + left + x) * 3;
+                let color = if (22..57).contains(&y) && (12..274).contains(&x)
+                    && ((x / 6 + y / 3) % 3 == 0 || (x < 58 && (x + row * y) % 11 < 4))
+                {
+                    [35, 58, 75]
+                } else if row % 3 == 0 {
+                    [149, 233, 141]
+                } else {
+                    [255; 3]
+                };
+                canvas.data[slot..slot + 3].copy_from_slice(&color);
+            }
+        }
+    }
+    canvas
+}
+
+#[test]
+fn rapid_message_scroll_keeps_every_row() {
+    let canvas = message_list();
+    let mut capture = StitchSession::new(CropInsets::default());
+    for y in [0, 117, 458, 831, 1237, 1636, 2098, 2471] {
+        let r = capture.push_rgb(slice_window(&canvas, 0, y, 420, 720));
+        assert_eq!(r.total_height, 720 + y, "offset {y}");
+    }
+    let (rgb, _) = render(&mut capture, "rapid_chat");
+    assert_eq!(rgb.as_slice(), &canvas.data[..(2471 + 720) * 420 * 3]);
+}
+
+#[test]
+fn unrelated_page_of_same_list_requires_reconnection() {
+    let canvas = message_list();
+    let mut capture = StitchSession::new(CropInsets::default());
+    let mut push = |y| capture.push_rgb(slice_window(&canvas, 0, y, 420, 720));
+    push(0);
+    assert_eq!(push(2137).status, PushStatus::GapDetected);
+    assert_eq!(push(12 * 84).status, PushStatus::GapDetected);
+    assert_eq!(push(395).total_height, 1115);
+}
+
+#[test]
+fn fast_horizontal_retrace_preserves_every_column_from_either_end() {
+    let page = make_textured_canvas(1870, 320);
+    for (name, offsets) in [
+        ("toward_right", [0, 261, 500, 310, 605, 852, 1080, 1330]),
+        ("toward_left", [1330, 1080, 852, 1040, 800, 516, 263, 0]),
+    ] {
+        let mut session = StitchSession::new(CropInsets::default());
+        for x in offsets {
+            let r = session.push_rgb(slice_window(&page, x, 0, 540, 320));
+            assert_ne!(r.status, PushStatus::GapDetected, "{name} {x}");
+        }
+        let (rgb, _) = render(&mut session, name);
+        assert_eq!(rgb.len(), page.data.len());
+        assert!(rgb == page.data, "duplicated or skipped column in {name}");
+    }
+}

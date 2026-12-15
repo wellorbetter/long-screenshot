@@ -40,11 +40,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Foreground service owning a single persistent MediaProjection -> ImageReader stream.
- * Lifecycle:
- *   1. ACTION_PREPARE: shows control bar in READY state without an attached capture surface.
- *      User switches to any target app and scrolls to the desired starting point.
- *   2. ACTION_BEGIN_STITCH (user taps "开始"): begins zero-copy feeding into Rust [NativeStitcher].
- *   3. ACTION_FINISH (user taps "完成"): exports PNG + thumbnail, saves to gallery, shows floating thumbnail card.
+ * Quick entry attaches after consent and overlay layout. The home screen
+ * waits for an explicit start after switching to the target.
  */
 class CaptureSessionService : Service() {
 
@@ -107,13 +104,13 @@ class CaptureSessionService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                prepareSession(resultCode, resultData)
+                prepareSession(resultCode, resultData, intent.getBooleanExtra(EXTRA_ON_TARGET, false))
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun prepareSession(resultCode: Int, resultData: Intent) {
+    private fun prepareSession(resultCode: Int, resultData: Intent, onTarget: Boolean) {
         isRunning = true
         recording.set(false)
         finishing.set(false)
@@ -142,7 +139,7 @@ class CaptureSessionService : Service() {
             onFinish = { finishSession(save = true) },
             onCancel = { finishSession(save = false) },
         )
-        val overlayShown = bar.show()
+        val overlayShown = bar.show(startImmediately = onTarget)
         if (overlayShown) {
             controlBar = bar
         }
@@ -451,6 +448,7 @@ class CaptureSessionService : Service() {
         const val ACTION_FINISH = "com.wellorbetter.longscreenshot.CAPTURE_FINISH"
         const val ACTION_CANCEL = "com.wellorbetter.longscreenshot.CAPTURE_CANCEL"
         const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_ON_TARGET = "on_target"
         const val EXTRA_RESULT_DATA = "result_data"
 
         @Volatile

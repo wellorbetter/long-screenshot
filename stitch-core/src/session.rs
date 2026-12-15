@@ -148,13 +148,18 @@ impl StitchSession {
             return self.report(PushStatus::InvalidFrame);
         }
 
-        let mut delta = match register(
-            reference,
-            &frame,
-            previous_signature,
-            &signature,
-            self.velocity,
-        ) {
+        let vertical = previous_signature.vertical_shift(&signature);
+        let motion = match vertical {
+            Some(y) => Registration::Moved(Point { x: 0, y }),
+            None => register(
+                reference,
+                &frame,
+                previous_signature,
+                &signature,
+                self.velocity,
+            ),
+        };
+        let mut delta = match motion {
             Registration::Still => return self.report(PushStatus::Unchanged),
             Registration::Moved(delta) => delta,
             Registration::Unmatched => match match_frames(reference, &frame, Direction::Unknown) {
@@ -164,6 +169,7 @@ impl StitchSession {
                     confidence,
                     sticky,
                 } if confidence >= 0.9 => {
+                    let span = if direction.is_vertical() { frame.height } else { frame.width };
                     let d = delta as i32;
                     let guess = match direction {
                         Direction::Left => Point { x: -d, y: 0 },
@@ -174,7 +180,9 @@ impl StitchSession {
                     };
                     if let Some(exact) = refine_translation(reference, &frame, guess, sticky) {
                         exact
-                    } else if self.has_parallax || self.frame_count == 1 {
+                    } else if self.has_parallax || (self.frame_count == 1 && delta <= span / 2) {
+                        // A narrow strip of bubble edges can masquerade as a horizontal
+                        // pan. Require majority overlap to infer parallax without refinement.
                         // A stationary wallpaper can obscure translation, but
                         // a single bad frame must not switch an active session.
                         self.has_parallax = true;
@@ -191,7 +199,7 @@ impl StitchSession {
         let last = self.frames.last().unwrap();
         let large_jump = delta.x.unsigned_abs() as usize > frame.width / 3
             || delta.y.unsigned_abs() as usize > frame.height / 3;
-        if large_jump && !self.has_parallax && last.origin != previous.origin {
+        if vertical.is_none() && large_jump && !self.has_parallax && last.origin != previous.origin {
             // Overscroll can stretch the previous frame so a repeated list
             // row looks like a match farther away. Confirm large jumps from
             // a retained viewport before committing any new image area.
@@ -212,6 +220,10 @@ impl StitchSession {
                     y: checked.y - from_last.y,
                 };
             }
+        }
+
+        if delta.x == 0 && previous_signature.layout_only(&signature, delta.y) {
+            return self.report(PushStatus::GapDetected);
         }
 
         let origin = Point {
@@ -341,10 +353,14 @@ impl StitchSession {
         let first = &frames[0].image;
         let last = &frames.last().unwrap().image;
         let margins = if horizontal {
-            self.horizontal_edges.0.unwrap_or_else(|| detect_horizontal_sticky(first, last))
+            self.horizontal_edges
+                .0
+                .unwrap_or_else(|| detect_horizontal_sticky(first, last))
         } else {
             // A short drag can finish before the first edge observation.
-            self.vertical_edges.0.unwrap_or_else(|| detect_vertical_sticky(first, last))
+            self.vertical_edges
+                .0
+                .unwrap_or_else(|| detect_vertical_sticky(first, last))
         };
         let span = if horizontal {
             first.width
