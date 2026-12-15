@@ -20,7 +20,7 @@
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="返回" />
+            android:text="@string/back" />
 
         <TextView
             android:id="@+id/tvPreviewTitle"
@@ -38,15 +38,15 @@
             android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:minWidth="56dp"
-            android:text="分享"
-            app:cornerRadius="20dp" />
+            android:text="@string/share"
+            app:cornerRadius="10dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPreviewDelete"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="删除"
+            android:text="@string/delete"
             android:textColor="?attr/colorError" />
     </LinearLayout>
 
@@ -57,7 +57,7 @@
         android:layout_height="48dp"
         android:layout_gravity="center_horizontal"
         android:enabled="false"
-        android:text="全图" />
+        android:text="@string/fit_image" />
 
     <com.google.android.material.divider.MaterialDivider
         android:layout_width="match_parent"
@@ -69,7 +69,7 @@
         android:layout_height="0dp"
         android:layout_margin="12dp"
         android:layout_weight="1"
-        android:contentDescription="长截图，双击或双指缩放后拖动"
+        android:contentDescription="@string/preview_description"
         android:background="@color/surface_subtle" />
 
 </LinearLayout>

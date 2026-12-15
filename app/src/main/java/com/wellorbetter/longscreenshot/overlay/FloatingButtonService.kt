@@ -9,7 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -85,25 +85,35 @@ class FloatingButtonService : Service() {
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        buttonView?.applyShutterColors()
+    }
+
+    private fun ImageView.applyShutterColors() {
+        setColorFilter(getColor(R.color.md_theme_primary))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            colors = intArrayOf(getColor(R.color.glass_top), getColor(R.color.glass_base))
+            setStroke(dp(1), getColor(R.color.glass_rim))
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun attachButton() {
         if (buttonView != null || !Settings.canDrawOverlays(this)) return
 
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val size = dp(44)
+        val size = dp(48)
 
         val btn = ImageView(this).apply {
             setImageResource(R.drawable.ic_tile_capture)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            alpha = 0.82f
-            elevation = dp(8).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(230, 16, 20, 28))
-                setStroke(dp(1), Color.argb(72, 255, 255, 255))
-            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = "开始长截图"
+            elevation = dp(4).toFloat()
+            applyShutterColors()
         }
 
         val initialY = prefs.floatingButtonY.takeIf { it in 0..screenH } ?: (screenH / 2)
@@ -148,7 +158,7 @@ class FloatingButtonService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    v.alpha = 0.82f
+                    v.alpha = 1f
                     if (!dragged) {
                         CaptureTriggerActivity.start(this, goHomeAfterGrant = false)
                     } else {
@@ -203,8 +213,8 @@ class FloatingButtonService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("侧边快门已开启")
-            .setContentText("点击屏幕边缘按钮即可随时启动长截图")
+            .setContentTitle("悬浮球已开启")
+            .setContentText("在目标页面点悬浮球开始截图")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
             .setContentIntent(openPi)

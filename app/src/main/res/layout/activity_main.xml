@@ -11,70 +11,60 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="24dp"
+        android:paddingHorizontal="20dp"
         android:paddingTop="22dp"
         android:paddingBottom="26dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="长截图"
-            android:textAppearance="?attr/textAppearanceHeadlineLarge"
+            android:text="@string/tile_label"
+            android:textSize="28sp"
             android:textColor="@color/ink_primary"
             android:textStyle="bold" />
 
-        <com.google.android.material.card.MaterialCardView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            app:cardBackgroundColor="#142740"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:background="@drawable/capture_surface"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp">
 
-            <LinearLayout
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchFloatingBtn"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="20dp">
+                android:minHeight="52dp"
+                android:drawableStart="@drawable/ic_tile_capture"
+                android:drawablePadding="10dp"
+                android:drawableTint="@color/md_theme_primary"
+                android:text="@string/floating_shutter"
+                android:textSize="18sp"
+                android:textColor="@color/ink_primary"
+                android:fontFamily="sans-serif-medium" />
 
-                <ImageView
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_m3_shutter"
-                    app:tint="#A6C9FF" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="16dp"
+                android:text="@string/capture_instructions"
+                android:lineSpacingExtra="3dp"
+                android:textSize="14sp"
+                android:textColor="@color/ink_secondary" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="上下左右，拖到想截的地方"
-                    android:textAppearance="?attr/textAppearanceTitleLarge"
-                    android:textColor="#FFFFFF" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="打开目标页面，点开始后自由拖动。截够了就点完成。"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="#C5D6EE" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnStartCapture"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="20dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:text="准备长截图"
-                    android:textColor="#17315A"
-                    app:backgroundTint="#D8E7FF"
-                    app:cornerRadius="13dp" />
-            </LinearLayout>
-
-        </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStartCapture"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="@string/manual_capture"
+                android:textColor="@color/md_theme_primary"
+                app:backgroundTint="@color/surface_subtle"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/bannerOverlayPerm"
@@ -89,7 +79,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="开启悬浮窗权限，即可在目标页面控制截图。"
+                android:text="@string/overlay_hint"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="@color/ink_secondary" />
 
@@ -98,7 +88,7 @@
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="去授权" />
+                android:text="@string/grant_overlay" />
         </LinearLayout>
 
         <TextView
@@ -106,7 +96,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="最近截图"
+            android:text="@string/recent_capture"
             android:textAppearance="?attr/textAppearanceTitleMedium"
             android:textColor="@color/ink_primary"
             android:visibility="gone" />
@@ -116,7 +106,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@color/surface_subtle"
+            android:background="@drawable/capture_surface"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="12dp"
@@ -126,7 +116,7 @@
                 android:id="@+id/ivRecentThumb"
                 android:layout_width="51dp"
                 android:layout_height="56dp"
-                android:background="@color/surface_bg"
+                android:background="@color/surface_subtle"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter" />
 
@@ -144,31 +134,16 @@
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="查看" />
+                android:text="@string/view_capture" />
         </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="截图设置"
+            android:text="@string/capture_settings"
             android:textAppearance="?attr/textAppearanceTitleMedium"
             android:textColor="@color/ink_primary" />
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/switchFloatingBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="9dp"
-            android:minHeight="52dp"
-            android:text="显示侧边截图按钮"
-            android:textAppearance="?attr/textAppearanceBodyLarge"
-            android:textColor="@color/ink_primary" />
-
-        <com.google.android.material.divider.MaterialDivider
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:dividerColor="@color/hairline" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -181,7 +156,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="控制条位置"
+                android:text="@string/bar_position"
                 android:textAppearance="?attr/textAppearanceBodyLarge"
                 android:textColor="@color/ink_primary" />
 
@@ -198,7 +173,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:minWidth="60dp"
-                    android:text="顶部" />
+                    android:text="@string/bar_top"
+                    app:cornerRadius="10dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPosBottom"
@@ -206,7 +182,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:minWidth="60dp"
-                    android:text="底部" />
+                    android:text="@string/bar_bottom"
+                    app:cornerRadius="10dp" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
         </LinearLayout>
 
@@ -214,7 +191,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="也可以在系统快捷设置中添加「长截图」。"
+            android:text="@string/tile_hint"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="@color/ink_secondary" />
     </LinearLayout>

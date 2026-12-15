@@ -2,4 +2,21 @@
     <string name="app_name">LongScreenshot</string>
     <string name="tile_label">长截图</string>
     <string name="shortcut_start_capture">开始长截图</string>
+    <string name="floating_shutter">悬浮球截图</string>
+    <string name="capture_instructions">在目标页面点悬浮球，授权后滑动。\n点「完成」保存长图。</string>
+    <string name="manual_capture">手动准备截图</string>
+    <string name="overlay_hint">开启悬浮窗权限，即可在目标页面控制截图。</string>
+    <string name="grant_overlay">去授权</string>
+    <string name="recent_capture">最近截图</string>
+    <string name="view_capture">查看</string>
+    <string name="capture_settings">截图设置</string>
+    <string name="bar_position">控制条位置</string>
+    <string name="bar_top">顶部</string>
+    <string name="bar_bottom">底部</string>
+    <string name="tile_hint">还可以从系统快捷设置启动长截图。</string>
+    <string name="back">返回</string>
+    <string name="share">分享</string>
+    <string name="delete">删除</string>
+    <string name="fit_image">全图</string>
+    <string name="preview_description">长截图，双击或双指缩放后拖动</string>
 </resources>

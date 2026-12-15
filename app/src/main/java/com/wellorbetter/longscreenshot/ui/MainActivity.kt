@@ -23,6 +23,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.wellorbetter.longscreenshot.R
+import com.wellorbetter.longscreenshot.capture.CaptureSessionService
 import com.wellorbetter.longscreenshot.capture.CaptureTriggerActivity
 import com.wellorbetter.longscreenshot.core.ControlBarPosition
 import com.wellorbetter.longscreenshot.core.Prefs
@@ -41,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivRecentThumb: ImageView
     private lateinit var tvRecentDim: TextView
 
+    private val enableFloating = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(this)) enableFloatingButton()
+    }
     private var afterNotification: (() -> Unit)? = null
     private val notifPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -56,6 +60,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+
+        // An app update stops the service but preserves the user's switch.
+        if (prefs.floatingButtonEnabled && Settings.canDrawOverlays(this) && !CaptureSessionService.isRunning) {
+            FloatingButtonService.start(this)
+        }
 
         val root = findViewById<View>(R.id.rootScroll)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -76,7 +85,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnStartCapture).setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "请先开启悬浮窗权限，以便在桌面控制开始与完成", Toast.LENGTH_LONG).show()
-                openOverlaySettings()
+                startActivity(overlaySettings())
                 return@setOnClickListener
             }
             ensureNotificationPermThen {
@@ -84,7 +93,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnOverlayPerm.setOnClickListener { openOverlaySettings() }
+        btnOverlayPerm.setOnClickListener { startActivity(overlaySettings()) }
 
         toggleBarPos.check(
             if (prefs.controlBarPosition == ControlBarPosition.TOP) R.id.btnPosTop else R.id.btnPosBottom,
@@ -120,13 +129,9 @@ class MainActivity : AppCompatActivity() {
         switchFloatingBtn.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 if (!Settings.canDrawOverlays(this)) {
-                    switchFloatingBtn.isChecked = false
-                    Toast.makeText(this, "请先开启悬浮窗权限", Toast.LENGTH_SHORT).show()
-                    openOverlaySettings()
-                    return@setOnCheckedChangeListener
-                }
-                ensureNotificationPermThen {
-                    FloatingButtonService.start(this)
+                    enableFloating.launch(overlaySettings())
+                } else {
+                    enableFloatingButton()
                 }
             } else {
                 FloatingButtonService.stop(this)
@@ -139,19 +144,24 @@ class MainActivity : AppCompatActivity() {
             tvRecentHeader.visibility = View.VISIBLE
             cardRecent.visibility = View.VISIBLE
             ivRecentThumb.setImageBitmap(BitmapFactory.decodeFile(thumbPath))
-            tvRecentDim.text = prefs.lastDimensions.orEmpty()
+            tvRecentDim.text = prefs.lastDimensions.orEmpty().replace(" · ", "\n")
         } else {
             tvRecentHeader.visibility = View.GONE
             cardRecent.visibility = View.GONE
         }
     }
 
-    private fun openOverlaySettings() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:$packageName"),
-        )
-        startActivity(intent)
+    private fun overlaySettings() = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:$packageName"),
+    )
+
+    private fun enableFloatingButton() {
+        ensureNotificationPermThen {
+            prefs.floatingButtonEnabled = true
+            FloatingButtonService.start(this)
+            refreshUi()
+        }
     }
 
     private fun ensureNotificationPermThen(action: () -> Unit) {

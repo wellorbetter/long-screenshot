@@ -16,7 +16,7 @@ import com.wellorbetter.longscreenshot.overlay.FloatingButtonService
 
 /**
  * Transparent trampoline Activity that requests MediaProjection consent
- * and launches [CaptureSessionService] in READY state.
+ * and starts the capture on the target page after consent.
  * When launched from MainActivity (`goHomeAfterGrant = true`), automatically
  * returns to the home screen so the user can open any target app before tapping Start.
  */
@@ -29,6 +29,7 @@ class CaptureTriggerActivity : AppCompatActivity() {
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
                 val svcIntent = Intent(this, CaptureSessionService::class.java).apply {
                     action = CaptureSessionService.ACTION_PREPARE
+                    putExtra(CaptureSessionService.EXTRA_ON_TARGET, !goHomeAfterGrant)
                     putExtra(CaptureSessionService.EXTRA_RESULT_CODE, result.resultCode)
                     putExtra(CaptureSessionService.EXTRA_RESULT_DATA, result.data)
                 }
